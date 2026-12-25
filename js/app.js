@@ -11,6 +11,11 @@ const routes = [
   { id: 'settings', label: '设置', icon: '⚙' }
 ];
 
+const mobilePrimaryRoutes = ['home', 'diary', 'gallery', 'mood'];
+const mobileMoreRoutes = ['timeline', 'knowledge', 'map', 'capsule', 'ai', 'settings'];
+const themeLabels = { dawn: '晨曦', day: '白昼', dusk: '黄昏', night: '深夜' };
+const themeColors = { dawn: '#F5F0FF', day: '#F8F5FF', dusk: '#F0DCFF', night: '#171321' };
+
 const state = {
   profile: null,
   diaries: [],
@@ -42,7 +47,8 @@ const STORAGE_KEYS = {
   files: 'fuguang.files',
   github: 'fuguang.github',
   deletedDiaries: 'fuguang.deletedDiaries',
-  adminMode: 'fuguang.adminMode'
+  adminMode: 'fuguang.adminMode',
+  authPromptSeen: 'fuguang.authPromptSeen'
 };
 
 function readJsonStorage(storage, key, fallback) {
@@ -195,7 +201,10 @@ async function loadDiaries() {
   }
 
   const diaryFiles = [
-    'data/diary/2026-08-25-moonlight.md'
+    'data/diary/2026-08-25-moonlight.md',
+    'data/diary/2026-08-26-夜深的时候-思念总会悄悄泛起.md',
+    'data/diary/2026-08-27-我不求你记得我太久.md',
+    'data/diary/2026-09-02-我好想你.md'
   ];
   const diaryResults = await Promise.allSettled(diaryFiles.map((file) => fetchText(appPath(file))));
   const failedDiaries = diaryResults
@@ -213,7 +222,7 @@ function normalizeDiaries(items) {
     const diary = {
       id: item.id || '',
       title: item.title || '未命名记录',
-      date: item.date || new Date().toISOString().slice(0, 10),
+      date: item.date || localDateString(),
       mood: item.mood || '✦ 未标记',
       location: item.location || '未知地点',
       music: item.music || '无音乐',
@@ -226,18 +235,6 @@ function normalizeDiaries(items) {
     diary.excerpt = (item.excerpt || diary.content).replace(/\n+/g, ' ').slice(0, 92);
     return diary;
   }).sort((a, b) => b.date.localeCompare(a.date));
-}
-
-function fallbackDiaries() {
-  return normalizeDiaries([{
-    title: '房间里的第一束光',
-    date: new Date().toISOString().slice(0, 10),
-    mood: '✦ 初始',
-    location: '浮光',
-    music: 'Lavender Room',
-    tags: ['开始', '数字房间'],
-    content: '如果远程数据暂时没有读取成功，浮光仍会先点亮房间。请检查 GitHub Pages 部署中是否包含 `.nojekyll` 与 `data/diary/index.json`。'
-  }]);
 }
 
 function parseMarkdownDiary(text, sourcePath = '') {
@@ -296,7 +293,11 @@ function renderMobileNav() {
   const mobile = document.createElement('nav');
   mobile.className = 'mobile-nav glass glass-l3';
   mobile.setAttribute('aria-label', '移动端导航');
-  mobile.innerHTML = routes.map((route) => `<a class="pill mobile-nav-item" href="#${route.id}" data-route="${route.id}" aria-label="${route.label}" title="${route.label}"><strong>${route.icon}</strong><span>${route.label}</span></a>`).join('');
+  const primary = mobilePrimaryRoutes.map((id) => routes.find((route) => route.id === id)).filter(Boolean);
+  mobile.innerHTML = [
+    ...primary.map((route) => `<a class="pill mobile-nav-item" href="#${route.id}" data-route="${route.id}" title="${route.label}"><strong>${route.icon}</strong><span>${route.label}</span></a>`),
+    '<a class="pill mobile-nav-item" href="#more" data-route="more" title="更多"><strong>⋯</strong><span>更多</span></a>'
+  ].join('');
   document.body.appendChild(mobile);
 }
 
@@ -322,17 +323,22 @@ function bindShellEvents() {
 
 function bindCaptureDialog() {
   const dialog = $('#captureDialog');
-  const closeDialog = () => {
+  if (!dialog) return;
+  const resetCaptureForm = () => {
     $('#captureForm').reset();
     $('#classifyHint').textContent = '未选择文件时，会按日记自动命名为 YYYY-MM-DD-标题.md';
-    dialog.close();
   };
+  const closeDialog = () => dialog.close();
   $('#captureButton').addEventListener('click', () => {
     if (!state.adminMode) return toast('当前是访客模式，不能发布。请填写 GitHub Token 进入管理模式。');
-    location.hash = `#publish-${currentPublishSpace()}`;
+    $('#captureDialog').showModal();
   });
   $('#captureClose')?.addEventListener('click', closeDialog);
   $('#captureCancel')?.addEventListener('click', closeDialog);
+  dialog.addEventListener('close', resetCaptureForm);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
   $('#captureForm [name="file"]')?.addEventListener('change', (event) => {
     const file = event.target.files?.[0];
     $('#classifyHint').textContent = file ? describeClassification(file) : '未选择文件时，会按日记自动命名为 YYYY-MM-DD-标题.md';
@@ -359,12 +365,12 @@ function bindCaptureDialog() {
       if (syncGithub) {
         await uploadDraftToGithub(draft);
         await persistDiaryIndexToGithub();
+        removeLocalDraft(diaryId(draft));
         toast(`已保存并上传到 GitHub。${extra}`);
       } else {
         toast(`已保存为本地草稿。${extra}`);
       }
       markPublished('diary', diaryId(draft));
-      event.currentTarget.reset();
       dialog.close();
       if (state.route === 'diary') renderRoute();
       else location.hash = '#diary';
@@ -381,9 +387,11 @@ function bindCaptureDialog() {
 
 function togglePanel(panelSelector, buttonSelector) {
   const panel = $(panelSelector);
-  panel.classList.toggle('is-open');
-  panel.classList.toggle('is-collapsed', !panel.classList.contains('is-open'));
-  $(buttonSelector).setAttribute('aria-expanded', panel.classList.contains('is-open'));
+  const isOpen = !panel.classList.contains('is-open');
+  panel.classList.toggle('is-open', isOpen);
+  panel.classList.toggle('is-collapsed', !isOpen);
+  $(buttonSelector).setAttribute('aria-expanded', isOpen);
+  if (panel.id === 'musicPlayer') document.body.classList.toggle('player-open', isOpen);
 }
 
 function applyTimeTheme(forced) {
@@ -391,7 +399,11 @@ function applyTimeTheme(forced) {
   document.body.classList.remove('theme-dawn', 'theme-day', 'theme-dusk', 'theme-night');
   document.body.classList.add(`theme-${theme}`);
   state.themeMode = theme;
-  $('#themeButton')?.setAttribute('title', `当前氛围：${theme}`);
+  const label = themeLabels[theme] || theme;
+  const button = $('#themeButton');
+  button?.setAttribute('title', `当前氛围：${label}`);
+  button?.setAttribute('aria-label', `切换时间氛围，当前：${label}`);
+  $('meta[name="theme-color"]')?.setAttribute('content', themeColors[theme] || '#F5F0FF');
 }
 
 function getTimeTheme() {
@@ -408,19 +420,52 @@ function routeFromHash() {
     const space = id.replace('publish-', '');
     state.route = publishSpaces[space] ? id : 'publish-home';
   } else {
-    state.route = routes.some((route) => route.id === id) ? id : 'home';
+    state.route = routes.some((route) => route.id === id) || id === 'more' ? id : 'home';
   }
+  closePhotoViewer();
+  const hasPublishedItem = Boolean(state.lastPublished && state.lastPublished.route === state.route);
   renderRoute();
+  if (!hasPublishedItem) {
+    resetScrollForRoute();
+    requestAnimationFrame(resetScrollForRoute);
+  }
+}
+
+function resetScrollForRoute() {
+  const root = document.documentElement;
+  const previous = root.style.scrollBehavior;
+  try {
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(0, 0);
+  } finally {
+    root.style.scrollBehavior = previous;
+  }
 }
 
 function renderRoute() {
   const activeNav = state.route.startsWith('publish-') ? state.route.replace('publish-', '') : state.route;
-  $$('#nav a, .mobile-nav a').forEach((link) => link.classList.toggle('active', link.dataset.route === activeNav));
+  $$('#nav a').forEach((link) => {
+    const active = link.dataset.route === activeNav;
+    setNavActive(link, active);
+  });
+  $$('.mobile-nav a').forEach((link) => {
+    const route = link.dataset.route;
+    const active = route === 'more'
+      ? state.route === 'more' || mobileMoreRoutes.includes(activeNav)
+      : route === activeNav;
+    setNavActive(link, active);
+  });
   app.innerHTML = (pages[state.route] || pages.home)();
   bindRouteEvents();
   hydrateVisiblePhotos();
   revealPublishedItem();
   app.focus({ preventScroll: true });
+}
+
+function setNavActive(link, active) {
+  link.classList.toggle('active', active);
+  if (active) link.setAttribute('aria-current', 'page');
+  else link.removeAttribute('aria-current');
 }
 
 function revealPublishedItem() {
@@ -438,6 +483,15 @@ function markPublished(route, id) {
   state.lastPublished = { route, id };
 }
 
+const morePageHints = {
+  timeline: '把一件事放进人生时间轴',
+  knowledge: '让概念与记忆彼此连接',
+  map: '收藏曾经抵达和想去的地方',
+  capsule: '写一封交给未来某一天的信',
+  ai: '查看从日记、心情和照片里整理出的回声',
+  settings: '管理 GitHub 同步、主题与本地数据'
+};
+
 const pages = {
   home: () => `
     <section class="page home-page">
@@ -451,7 +505,7 @@ const pages = {
           <div class="hero-content">
             <div class="card-toolbar"><span class="kicker">${greeting()} · Liquid Glass Room</span><a class="liquid-button publish-only" href="#publish-home">发布到房间</a></div>
             <h1>我进入了自己的数字房间。</h1>
-            <p class="lede">${state.profile.welcome} 这里把主页、日记、照片、心情、时间、思想和 AI 记忆连接在一起，让每一天都能被温柔地整理。</p>
+            <p class="lede">${escapeHtml(state.profile.welcome)} 这里把主页、日记、照片、心情、时间、思想和回声连接在一起，让每一天都能被温柔地整理。</p>
             <div class="tag-row">${state.profile.keywords.map(pill).join('')}</div>
           </div>
           <aside class="hero-side hero-side-right" aria-label="房间概览">
@@ -461,41 +515,79 @@ const pages = {
           </aside>
         </article>
       </div>
-      <div class="grid-3">${todayMoodCard()}${latestDiaryCard(state.diaries[0])}${nowPlayingCard()}</div>
+      <div class="grid-2">${todayMoodCard()}${latestDiaryCard(state.diaries[0])}</div>
       <section class="grid-2">${recentPhotosCard()}${timeCapsuleCard()}</section>
-      <section class="grid-2">${state.notes.items.map(noteCard).join('')}</section>
+      ${state.notes.items.length ? `<section class="grid-2">${state.notes.items.map(noteCard).join('')}</section>` : ''}
       <section class="stat-grid">${statCards()}</section>
+    </section>
+  `,
+  more: () => `
+    <section class="page more-page">
+      ${pageHeader('更多', '那些不常打开、但一直亮着的房间。')}
+      <div class="more-grid">
+        ${mobileMoreRoutes.map((id) => {
+          const route = routes.find((item) => item.id === id);
+          return `<a class="card glass glass-l2 more-link" href="#${id}">
+            <span class="more-icon" aria-hidden="true">${route.icon}</span>
+            <span class="more-copy"><strong>${route.label}</strong><small>${morePageHints[id]}</small></span>
+            <span class="more-arrow" aria-hidden="true">→</span>
+          </a>`;
+        }).join('')}
+      </div>
     </section>
   `,
   diary: () => `
     <section class="page">
-      ${pageHeader('我的日记', '每一篇文字都可以删除。删除会先在本机隐藏；配置 GitHub 后会同步更新 data/diary/index.json。', 'diary')}
+      ${pageHeader('我的日记', '把想留下的日子写下来。写下的每一篇，都可以重新读，也可以放下。', 'diary')}
       <div class="grid-2">${state.diaries.map(diaryCard).join('') || emptyState('还没有日记。')}</div>
     </section>
   `,
   gallery: () => `
-    <section class="page gallery-page">${pageHeader('照片档案', 'Apple Photos 风格瀑布流。真实图片可放入 data/gallery 并在索引中登记 thumbnail / original。', 'gallery')}<div class="masonry">${state.gallery.albums.map(photoCard).join('') || emptyState('还没有照片。')}</div></section>
+    <section class="page gallery-page">${pageHeader('照片档案', '把路过的光留在相册里。点开一张，会看到它完整的样子。', 'gallery')}<div class="masonry">${state.gallery.albums.map(photoCard).join('') || emptyState('还没有照片。')}</div></section>
   `,
   mood: () => `
     <section class="page">
-      ${pageHeader('心情系统', 'Emoji + 色彩 + 数值，生成月度与年度情绪报告。', 'mood')}
-      <div class="grid-2">${todayMoodCard(true)}<article class="card glass glass-l2"><h2>年度情绪回声</h2><p>${state.mood.yearSummary}</p></article></div>
+      ${pageHeader('心情系统', '情绪没有好坏，只有被看见。这里收着每一次心情的颜色和天气。', 'mood')}
+      <div class="grid-2">${todayMoodCard(true)}<article class="card glass glass-l2"><h2>年度情绪回声</h2><p>${escapeHtml(state.mood.yearSummary || '')}</p></article></div>
       <article class="card glass glass-l2"><h2>月度心情曲线</h2><div class="mood-chart">${moodMonthlyValues().map((value, index) => `<span class="bar" title="${index + 1}月 ${value}" style="height:${Math.max(8, Number(value) || 0) * 1.8}px"></span>`).join('')}</div></article>
       <div class="grid-2">${state.mood.entries.map(moodEntryCard).join('') || emptyState('还没有心情记录。')}</div>
     </section>
   `,
-  timeline: () => `<section class="page">${pageHeader('我的时间', '垂直时间线，用玻璃圆点串起日记、照片、旅行、知识和时间胶囊。', 'timeline')}<article class="card glass glass-l2 timeline"><div>${state.timeline.events.map(timelineItem).join('') || emptyState('时间线还是空的。')}</div></article></section>`,
-  knowledge: () => `<section class="page">${pageHeader('第二大脑', '知识节点从概念出发，经过关联、资料与思考，形成一座 3D 星系。', 'knowledge')}<article class="card glass glass-l2 knowledge-stage">${knowledgeLines()}${state.knowledge.nodes.map((node, index) => `<div class="star glass glass-l1" data-item-id="${escapeAttr(node.id)}" style="left:${node.x}%;top:${node.y}%;animation-delay:${index * -1.1}s"><strong>${escapeHtml(node.label)}</strong><button class="danger-button compact" type="button" data-action="delete-item" data-type="knowledge" data-id="${escapeHtml(node.id)}">删除</button></div>`).join('')}</article></section>`,
-  map: () => `<section class="page">${pageHeader('地图系统', 'Apple Maps 风格：柔和地图、紫色轨迹和玻璃信息窗。', 'map')}<article class="card glass glass-l2 map-stage"><div class="map-canvas"><span class="trail"></span>${state.map.pins.map(mapPin).join('')}</div></article></section>`,
+  timeline: () => `<section class="page">${pageHeader('我的时间', '一些日子会想被单独记住。把它们按时间放好。', 'timeline')}<article class="card glass glass-l2 timeline"><div>${state.timeline.events.map(timelineItem).join('') || emptyState('时间线还是空的。')}</div></article></section>`,
+  knowledge: () => `<section class="page">${pageHeader('第二大脑', '把反复出现的念头连起来，看看它们如何长成自己的星系。', 'knowledge')}<article class="card glass glass-l2 knowledge-stage">${knowledgeLines()}${state.knowledge.nodes.map((node, index) => `<div class="star glass glass-l1" data-item-id="${escapeAttr(node.id)}" style="left:${clampNumber(node.x, 0, 100, 50)}%;top:${clampNumber(node.y, 0, 100, 50)}%;animation-delay:${index * -1.1}s"><strong>${escapeHtml(node.label)}</strong><button class="danger-button compact" type="button" data-action="delete-item" data-type="knowledge" data-id="${escapeHtml(node.id)}">删除</button></div>`).join('')}</article></section>`,
+  map: () => `<section class="page">${pageHeader('地图系统', '不按经纬度，只按想念的距离，给每个地方留一枚图钉。', 'map')}<article class="card glass glass-l2 map-stage"><div class="map-canvas"><span class="trail"></span>${state.map.pins.map(mapPin).join('')}</div></article></section>`,
   capsule: () => `<section class="page">${pageHeader('时间胶囊', '让时间负责故事。封存此刻，交给未来的某一天打开。', 'capsule')}<div class="capsule-grid grid-3">${state.capsule.items.map(capsuleCard).join('') || emptyState('还没有时间胶囊。')}</div></section>`,
-  ai: () => `
+  ai: () => {
+    const moodCounts = new Map();
+    for (const entry of state.mood.entries || []) {
+      if (entry.label) moodCounts.set(entry.label, (moodCounts.get(entry.label) || 0) + 1);
+    }
+    const topMood = [...moodCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '还没有记录';
+    const tagCounts = new Map();
+    for (const diary of state.diaries || []) {
+      for (const tag of diary.tags || []) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+    }
+    const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([tag]) => tag);
+    const places = [...new Set((state.gallery.albums || []).map((photo) => photo.place).filter(Boolean))].slice(0, 3);
+    const knowledge = (state.knowledge.nodes || []).map((node) => node.label).filter(Boolean).slice(0, 4);
+    const keywords = [...new Set([...topTags, ...knowledge, ...places])].slice(0, 8);
+    return `
     <section class="page">
-      ${pageHeader('浮光 AI', '读取日记、照片描述、标签与时间，提供过去的自己、兴趣变化、人生总结与关键词分析。', 'ai')}
-      <article class="card glass glass-l3"><h2>本月回声</h2><p id="pageAiOutput">${generateMemoryEcho()}</p><button class="liquid-button" data-action="regen-ai">重新生成</button></article>
-      <div class="grid-2">${state.aiEchoes.map(aiEchoCard).join('')}</div>
-      <div class="grid-3"><article class="card glass glass-l1"><h3>过去的自己</h3><p>你在安静的夜晚更容易写下完整的感受。</p></article><article class="card glass glass-l1"><h3>兴趣变化</h3><p>摄影与知识整理正在连接，照片逐渐成为概念的入口。</p></article><article class="card glass glass-l1"><h3>关键词</h3><div class="tag-row">${['月光', '河流', '书桌', '光', '记忆'].map(pill).join('')}</div></article></div>
+      ${pageHeader('浮光 AI', '把日记、照片、心情和时间重新读一遍，留下一段属于你的回声。', 'ai')}
+      <article class="card glass glass-l3">
+        <div class="card-toolbar"><h2>最近回声</h2><button class="ghost-button compact" data-action="regen-ai" type="button">刷新回声</button></div>
+        <p id="pageAiOutput">${escapeHtml(generateMemoryEcho())}</p>
+        <p class="muted deck-note">当前回声由本机数据按规则整理，不连接云端模型。</p>
+      </article>
+      ${state.aiEchoes.length ? `<div class="grid-2">${state.aiEchoes.map(aiEchoCard).join('')}</div>` : ''}
+      <div class="grid-3">
+        <article class="card glass glass-l1"><h3>过去的自己</h3><p>你写下了 ${state.diaries.length} 篇日记和 ${state.mood.entries.length} 次心情记录，最常出现的情绪是「${escapeHtml(topMood)}」。</p></article>
+        <article class="card glass glass-l1"><h3>兴趣变化</h3><p>${places.length ? `照片里常出现 ${escapeHtml(places.join('、'))}。` : '照片还在等待被点亮。'}${knowledge.length ? `思想里亮着 ${escapeHtml(knowledge.join('、'))}。` : ''}</p></article>
+        <article class="card glass glass-l1"><h3>关键词</h3>${keywords.length ? `<div class="tag-row">${keywords.map(pill).join('')}</div>` : '<p class="muted">写下一些日记或标签后，这里会长出关键词。</p>'}</article>
+      </div>
     </section>
-  `,
+  `;
+  },
   settings: () => `
     <section class="page">
       ${pageHeader('设置与数据', '所有数据可托管于 GitHub。公开内容直接展示，私密内容建议 AES-GCM 本地加密后再上传。')}
@@ -505,7 +597,7 @@ const pages = {
           <label>Owner<input name="owner" placeholder="github 用户名" value="${escapeHtml(getConfig().owner || '')}"></label>
           <label>Repo<input name="repo" placeholder="仓库名" value="${escapeHtml(getConfig().repo || '')}"></label>
           <label>Branch<input name="branch" placeholder="main" value="${escapeHtml(getConfig().branch || 'main')}"></label>
-          <label>Token<input name="token" type="password" placeholder="fine-grained token，需 Contents 读写权限" value="${escapeHtml(getConfig().token || '')}" autocomplete="current-password"></label>
+          <label>Token<input name="token" type="password" placeholder="${getConfig().token ? 'Token 已保存；留空沿用，填写则替换' : 'fine-grained token，需 Contents 读写权限'}" autocomplete="new-password"></label>
           <div class="form-grid"><button class="liquid-button" type="submit">保存同步设置</button><button class="ghost-button" type="button" data-action="sync-all">同步本机数据到 GitHub</button></div>
           <p class="muted">当前身份：${state.adminMode ? '管理员' : '访客'}。管理员可以发布、删除和同步；访客只能浏览。</p>
           ${state.adminMode ? '<button class="ghost-button" type="button" data-action="leave-admin">退出管理模式</button>' : '<button class="ghost-button" type="button" data-action="open-auth">进入管理模式</button>'}
@@ -549,23 +641,21 @@ function moodMonthlyValues() {
 function todayMoodCard(expanded = false) {
   const mood = state.mood.latest;
   const id = moodId(mood);
-  return `<article class="card glass glass-l2 mood-card"><div class="card-toolbar"><span class="kicker">今日心情</span>${mood.label !== '未记录' ? `<button class="danger-button" type="button" data-action="delete-item" data-type="mood" data-id="${escapeHtml(id)}">删除</button>` : ''}</div><h2>${mood.emoji} ${escapeHtml(mood.label)}</h2><p class="muted">${mood.time} · ${escapeHtml(mood.weather)} · ${escapeHtml(mood.location)}</p><strong style="font-size:36px">${mood.value}</strong><span class="pill">Mood Value / 100</span>${expanded ? '<p>平静不是没有波动，而是你正在学会让波动经过。</p>' : ''}</article>`;
+  return `<article class="card glass glass-l2 mood-card"><div class="card-toolbar"><span class="kicker">今日心情</span>${mood.label !== '未记录' ? `<button class="danger-button" type="button" data-action="delete-item" data-type="mood" data-id="${escapeHtml(id)}">删除</button>` : ''}</div><h2>${escapeHtml(mood.emoji)} ${escapeHtml(mood.label)}</h2><p class="muted">${escapeHtml(mood.time)} · ${escapeHtml(mood.weather)} · ${escapeHtml(mood.location)}</p><strong style="font-size:36px">${escapeHtml(mood.value)}</strong><span class="pill">Mood Value / 100</span>${expanded ? '<p>平静不是没有波动，而是你正在学会让波动经过。</p>' : ''}</article>`;
 }
 
 function latestDiaryCard(diary) {
   if (!diary) return `<article class="card glass glass-l2 diary-card"><span class="kicker">最新日记</span><h2>还没有文章</h2><p class="muted">发布后会出现在这里，也可以随时删除。</p></article>`;
-  return `<article class="card glass glass-l2 diary-card"><div class="card-toolbar"><span class="kicker">最新日记</span><button class="danger-button" type="button" data-action="delete-item" data-type="diary" data-id="${escapeHtml(diary.id)}">删除</button></div><h2>${escapeHtml(diary.title)}</h2><p>${escapeHtml(diary.excerpt)}…</p><div class="diary-meta"><span class="pill">${formatDate(diary.date)}</span><span class="pill">${diary.mood}</span><span class="pill">📍 ${escapeHtml(diary.location)}</span></div></article>`;
-}
-
-function nowPlayingCard() {
-  const track = state.music.tracks[state.music.nowPlaying];
-  if (!track) return `<article class="card glass glass-l2"><span class="kicker">正在播放</span><h2>暂无歌曲</h2><p class="muted">上传你的音乐后会出现在这里。</p></article>`;
-  return `<article class="card glass glass-l2"><div class="card-toolbar"><span class="kicker">正在播放</span><button class="danger-button" type="button" data-action="delete-item" data-type="music" data-id="${escapeHtml(track.id)}">删除</button></div><h2>${escapeHtml(track.title)}</h2><p class="muted">${escapeHtml(track.artist || '上传你的音乐')} · ${escapeHtml(track.mood || '无损歌单')}</p><div class="progress"><span style="width:46%"></span></div></article>`;
+  return `<article class="card glass glass-l2 diary-card"><div class="card-toolbar"><span class="kicker">最新日记</span><button class="danger-button" type="button" data-action="delete-item" data-type="diary" data-id="${escapeHtml(diary.id)}">删除</button></div><h2>${escapeHtml(diary.title)}</h2><p>${escapeHtml(diary.excerpt)}…</p><div class="diary-meta"><span class="pill">${escapeHtml(formatDate(diary.date))}</span><span class="pill">${escapeHtml(diary.mood)}</span><span class="pill">📍 ${escapeHtml(diary.location)}</span></div></article>`;
 }
 
 function recentPhotosCard() {
-  const photos = state.gallery.albums.slice(0, 3);
-  return `<article class="card glass glass-l2"><span class="kicker">最近照片</span><h2>最近的光</h2><div class="grid-3">${photos.map(photoThumb).join('') || emptyState('还没有照片。')}</div></article>`;
+  const photo = state.gallery.albums[0];
+  return `<article class="card glass glass-l2 recent-photos-card">
+    <span class="kicker">最近照片</span>
+    <h2>最近的光</h2>
+    ${photo ? photoCard(photo, { recent: true }) : emptyState('还没有照片。')}
+  </article>`;
 }
 
 function timeCapsuleCard() {
@@ -592,14 +682,13 @@ function residencyDays() {
 }
 
 function diaryCard(diary) {
-  return `<article class="card glass glass-l2 diary-card" data-diary-id="${escapeHtml(diary.id)}" data-item-id="${escapeAttr(diary.id)}"><div class="card-toolbar"><span class="pill">${formatDate(diary.date)}</span><button class="danger-button" type="button" data-action="delete-item" data-type="diary" data-id="${escapeHtml(diary.id)}">删除</button></div><h2>${escapeHtml(diary.title)}</h2><div class="diary-content">${markdownToHtml(diary.content)}</div><div class="footer-meta"><span class="pill">${diary.mood}</span><span class="pill">📍 ${escapeHtml(diary.location)}</span><span class="pill">🎵 ${escapeHtml(diary.music)}</span>${diary.tags.map(pill).join('')}</div></article>`;
+  const draftAction = diary.visibility === 'draft'
+    ? `<button class="ghost-button compact publish-only" type="button" data-action="publish-diary" data-id="${escapeAttr(diaryId(diary))}">发布草稿</button>`
+    : '';
+  return `<article class="card glass glass-l2 diary-card" data-diary-id="${escapeHtml(diary.id)}" data-item-id="${escapeAttr(diary.id)}"><div class="card-toolbar"><span class="pill">${escapeHtml(formatDate(diary.date))}${diary.visibility === 'draft' ? ' · 草稿' : ''}</span><div class="card-actions">${draftAction}<button class="danger-button" type="button" data-action="delete-item" data-type="diary" data-id="${escapeHtml(diary.id)}">删除</button></div></div><h2>${escapeHtml(diary.title)}</h2><div class="diary-content">${markdownToHtml(diary.content)}</div><div class="footer-meta"><span class="pill">${escapeHtml(diary.mood)}</span><span class="pill">📍 ${escapeHtml(diary.location)}</span><span class="pill">🎵 ${escapeHtml(diary.music)}</span>${diary.tags.map(pill).join('')}</div></article>`;
 }
 
-function photoDisplaySrc(photo) {
-  return photo?.objectUrl || photo?.src || photo?.path || photo?.thumbnail || '';
-}
-
-function photoCandidates(photo) {
+function photoCandidates(photo, variant = 'thumb') {
   const seen = new Set();
   const list = [];
   const add = (value) => {
@@ -608,55 +697,92 @@ function photoCandidates(photo) {
     seen.add(src);
     list.push(src);
   };
-  add(photo?.objectUrl);
-  add(photo?.src);
-  add(photo?.path);
-  add(photo?.thumbnail);
-  const repoPath = repoFilePath(photo?.path || photo?.src || photo?.thumbnail);
-  if (repoPath) add(appPath(repoPath));
+  if (variant === 'thumb') {
+    add(photo?.thumbnail);
+    add(photo?.thumbnailLarge);
+    add(photo?.objectUrl);
+    add(photo?.display);
+    add(photo?.src);
+    add(photo?.path);
+  } else if (variant === 'thumbLarge') {
+    add(photo?.thumbnailLarge);
+    add(photo?.thumbnail);
+    add(photo?.objectUrl);
+    add(photo?.display);
+    add(photo?.src);
+    add(photo?.path);
+  } else {
+    add(photo?.display);
+    add(photo?.objectUrl);
+    add(photo?.src);
+    add(photo?.path);
+    add(photo?.thumbnailLarge);
+    add(photo?.thumbnail);
+  }
   return list;
 }
 
 function photoMarkup(photo, options = {}) {
-  const src = photoDisplaySrc(photo);
-  const candidates = photoCandidates(photo);
+  const variant = options.variant || 'thumb';
+  const candidates = photoCandidates(photo, variant).map(resolveMediaSrc).filter(Boolean);
+  const src = candidates[0] || '';
   const sizeClass = options.sizeClass ?? photo.size ?? 'square';
   const classes = ['photo', sizeClass, options.fit === 'contain' ? 'photo-contain' : ''].filter(Boolean).join(' ');
   const ratio = Number(photo.aspectRatio || 0);
   const aspect = options.aspect === 'auto' && ratio > 0 ? `aspect-ratio:${ratio};--photo-ratio:${ratio};` : '';
   const minHeight = options.minHeight ? `min-height:${options.minHeight};` : '';
-  const caption = options.captionHtml || escapeHtml(photo.title);
-  return `<button class="${escapeAttr(classes)}" data-photo="${escapeAttr(photo.id)}" style="${minHeight}${aspect}border:0;background-image:${gradient(photo.palette)}"><img class="photo-image" alt="${escapeAttr(photo.title)}" src="${escapeAttr(resolveMediaSrc(src))}" data-photo-id="${escapeAttr(photo.id)}" data-fit="${escapeAttr(options.fit || 'cover')}" data-src-candidates="${escapeAttr(JSON.stringify(candidates))}" loading="lazy"><span>${caption}</span></button>`;
+  const interactive = options.interactive !== false;
+  const tag = interactive ? 'button' : 'div';
+  const interactiveAttrs = interactive
+    ? `type="button" data-photo="${escapeAttr(photo.id)}" aria-label="${escapeAttr(`查看照片：${photo.title}`)}"`
+    : '';
+  const alt = interactive ? '' : photo.title;
+  const caption = options.captionHtml
+    ? `<span class="photo-caption">${options.captionHtml}</span>`
+    : '';
+  const className = [classes, options.className].filter(Boolean).join(' ');
+  return `<${tag} class="${escapeAttr(className)}" ${interactiveAttrs} style="${minHeight}${aspect}border:0;background-image:${gradient(photo.palette)}"><img class="photo-image" alt="${escapeAttr(alt)}" src="${escapeAttr(src)}" data-photo-id="${escapeAttr(photo.id)}" data-fit="${escapeAttr(options.fit || 'cover')}" data-src-candidates="${escapeAttr(JSON.stringify(candidates))}" loading="lazy" decoding="async">${caption}</${tag}>`;
 }
 
-function photoThumb(photo) {
-  return `<div class="photo-card" data-item-id="${escapeAttr(photo.id)}">${photoMarkup(photo, { sizeClass: '', minHeight: '120px', aspect: 'auto' })}<button class="danger-button compact overlay-delete" type="button" data-action="delete-item" data-type="photo" data-id="${escapeAttr(photo.id)}">删除</button></div>`;
-}
-
-function photoCard(photo) {
-  return `<div class="photo-card ${escapeAttr(photo.size || 'square')}" data-item-id="${escapeAttr(photo.id)}">${photoMarkup(photo, { aspect: 'auto', captionHtml: `<strong>${escapeHtml(photo.title)}</strong><br><small>${escapeHtml(photo.caption)}</small>` })}<button class="danger-button compact overlay-delete" type="button" data-action="delete-item" data-type="photo" data-id="${escapeAttr(photo.id)}">删除</button></div>`;
+function photoCard(photo, options = {}) {
+  const classes = ['photo-card', options.recent ? 'recent-photo-card' : ''].filter(Boolean).join(' ');
+  const headingTag = options.recent ? 'h3' : 'h2';
+  return `<article class="${classes}" data-item-id="${escapeAttr(photo.id)}">
+    <div class="photo-frame">${photoMarkup(photo, { aspect: 'auto', captionHtml: '', variant: options.recent ? 'thumbLarge' : 'thumb' })}</div>
+    <div class="photo-meta">
+      <div class="photo-meta-head">
+        <${headingTag}>${escapeHtml(photo.title)}</${headingTag}>
+        <button class="danger-button compact" type="button" data-action="delete-item" data-type="photo" data-id="${escapeAttr(photo.id)}">删除</button>
+      </div>
+      ${photo.caption ? `<p>${escapeHtml(photo.caption)}</p>` : ''}
+      <div class="photo-sub">
+        ${photo.date ? `<span>${escapeHtml(photo.date)}</span>` : ''}
+        ${photo.place ? `<span>${escapeHtml(photo.place)}</span>` : ''}
+      </div>
+    </div>
+  </article>`;
 }
 
 function moodEntryCard(entry) {
   const id = moodId(entry);
-  return `<article class="card glass glass-l1" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><h3>${entry.emoji} ${escapeHtml(entry.label)}</h3><button class="danger-button compact" type="button" data-action="delete-item" data-type="mood" data-id="${escapeHtml(id)}">删除</button></div><p class="muted">${entry.date} · ${escapeHtml(entry.location)} · ${escapeHtml(entry.weather)}</p><strong>${entry.value}/100</strong></article>`;
+  return `<article class="card glass glass-l1" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><h3>${escapeHtml(entry.emoji)} ${escapeHtml(entry.label)}</h3><button class="danger-button compact" type="button" data-action="delete-item" data-type="mood" data-id="${escapeHtml(id)}">删除</button></div><p class="muted">${escapeHtml(entry.date)} · ${escapeHtml(entry.location)} · ${escapeHtml(entry.weather)}</p><strong>${escapeHtml(entry.value)}/100</strong></article>`;
 }
 
 function timelineItem(event) {
   const id = timelineId(event);
-  return `<div class="timeline-item" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><span class="pill">${event.date}</span><button class="danger-button compact" type="button" data-action="delete-item" data-type="timeline" data-id="${escapeHtml(id)}">删除</button></div><h3>${escapeHtml(event.title)}</h3><p>${escapeHtml(event.summary)}</p><small class="muted">${escapeHtml(event.kind)}</small></div>`;
+  return `<div class="timeline-item" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><span class="pill">${escapeHtml(event.date)}</span><button class="danger-button compact" type="button" data-action="delete-item" data-type="timeline" data-id="${escapeHtml(id)}">删除</button></div><h3>${escapeHtml(event.title)}</h3><p>${escapeHtml(event.summary)}</p><small class="muted">${escapeHtml(event.kind)}</small></div>`;
 }
 
 function capsuleCard(item) {
   const id = capsuleId(item);
   const open = isCapsuleOpen(item);
-  return `<article class="card glass ${open ? 'glass-l2' : 'glass-l1'}" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><span class="pill">${open ? '已开启' : '封存中'}</span><button class="danger-button compact" type="button" data-action="delete-item" data-type="capsule" data-id="${escapeHtml(id)}">删除</button></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(open ? (item.content || item.preview) : item.preview)}</p><p class="muted">开启时间：${item.unlock}</p></article>`;
+  return `<article class="card glass ${open ? 'glass-l2' : 'glass-l1'}" data-item-id="${escapeAttr(id)}"><div class="card-toolbar"><span class="pill">${open ? '已开启' : '封存中'}</span><button class="danger-button compact" type="button" data-action="delete-item" data-type="capsule" data-id="${escapeHtml(id)}">删除</button></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(open ? (item.content || item.preview) : item.preview)}</p><p class="muted">开启时间：${escapeHtml(item.unlock)}</p></article>`;
 }
 
 function isCapsuleOpen(item) {
   if (item.status === 'open') return true;
   const unlock = String(item.unlock || '');
-  return Boolean(unlock && unlock <= new Date().toISOString().slice(0, 10));
+  return Boolean(unlock && unlock <= localDateString());
 }
 
 function emptyState(text) {
@@ -668,11 +794,11 @@ function noteCard(note) {
 }
 
 function mapPin(pin) {
-  return `<span class="pin glass glass-l2" data-item-id="${escapeAttr(pin.id)}" style="left:${Number(pin.left) || 24}%;top:${Number(pin.top) || 36}%">${escapeHtml(pin.label)}<button class="danger-button compact overlay-delete" type="button" data-action="delete-item" data-type="map" data-id="${escapeHtml(pin.id)}">删除</button></span>`;
+  return `<span class="pin glass glass-l2" data-item-id="${escapeAttr(pin.id)}" style="left:${clampNumber(pin.left, 0, 100, 24)}%;top:${clampNumber(pin.top, 0, 100, 36)}%">${escapeHtml(pin.label)}<button class="danger-button compact overlay-delete" type="button" data-action="delete-item" data-type="map" data-id="${escapeHtml(pin.id)}">删除</button></span>`;
 }
 
 function aiEchoCard(item) {
-  return `<article class="card glass glass-l1" data-item-id="${escapeAttr(item.id)}"><div class="card-toolbar"><h3>${escapeHtml(item.title)}</h3><button class="danger-button compact" type="button" data-action="delete-item" data-type="ai" data-id="${escapeHtml(item.id)}">删除</button></div><p>${escapeHtml(item.content)}</p><p class="muted">${item.date}</p></article>`;
+  return `<article class="card glass glass-l1" data-item-id="${escapeAttr(item.id)}"><div class="card-toolbar"><h3>${escapeHtml(item.title)}</h3><button class="danger-button compact" type="button" data-action="delete-item" data-type="ai" data-id="${escapeHtml(item.id)}">删除</button></div><p>${escapeHtml(item.content)}</p><p class="muted">${escapeHtml(item.date)}</p></article>`;
 }
 
 function currentPublishSpace() {
@@ -705,7 +831,7 @@ function publishPage(space) {
 }
 
 function publishFields(space) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateString();
   if (space === 'home') return `
     <label>标题<input name="title" required placeholder="给这个房间留下一句什么？"></label>
     <label>内容<textarea name="content" rows="5" placeholder="会出现在首页的便签。"></textarea></label>
@@ -760,7 +886,7 @@ function knowledgeLines() {
   const nodes = state.knowledge.nodes;
   return `<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:.34">${nodes.flatMap((node) => (node.links || []).map((id) => {
     const target = nodes.find((item) => item.id === id);
-    return target ? `<line x1="${Number(node.x) + 8}" y1="${Number(node.y) + 8}" x2="${Number(target.x) + 8}" y2="${Number(target.y) + 8}" stroke="currentColor" stroke-width=".22"/>` : '';
+    return target ? `<line x1="${clampNumber(node.x, 0, 100, 50) + 8}" y1="${clampNumber(node.y, 0, 100, 50) + 8}" x2="${clampNumber(target.x, 0, 100, 50) + 8}" y2="${clampNumber(target.y, 0, 100, 50) + 8}" stroke="currentColor" stroke-width=".22"/>` : '';
   })).join('')}</svg>`;
 }
 
@@ -771,33 +897,35 @@ function bindRouteEvents() {
     deletePublishedItem(button.dataset.type, button.dataset.id);
   }));
   $('#spacePublishForm')?.addEventListener('submit', handleSpacePublish);
+  $$('[data-action="publish-diary"]').forEach((button) => button.addEventListener('click', () => publishLocalDiaryDraft(button.dataset.id)));
   $('[data-action="regen-ai"]')?.addEventListener('click', () => $('#pageAiOutput').textContent = generateMemoryEcho());
   $('#githubForm')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
     const submit = form.querySelector('button[type="submit"]');
     const data = Object.fromEntries(new FormData(form));
+    const existing = getConfig();
     const config = {
       owner: String(data.owner || '').trim(),
       repo: String(data.repo || '').trim(),
       branch: String(data.branch || 'main').trim() || 'main',
-      token: String(data.token || '').trim()
+      token: String(data.token || '').trim() || existing.token || ''
     };
-    writeLocalJson(STORAGE_KEYS.github, config);
     try {
       if (submit) {
         submit.disabled = true;
         submit.dataset.originalText = submit.textContent;
         submit.textContent = '验证中…';
       }
-      if (!hasGithubConfig()) throw new Error('Owner / Repo / Token 还不完整');
+      if (!config.owner || !config.repo || !config.token) throw new Error('Owner / Repo / Token 还不完整');
       await verifyGithubAccess(config);
+      writeLocalJson(STORAGE_KEYS.github, config);
       setAdminMode(true);
       await loadData();
       renderRoute();
       toast('GitHub 同步设置已保存，已进入管理模式。');
     } catch (error) {
-      toast(`同步设置已保存，但未能进入管理模式：${error.message}`);
+      toast(`同步设置未保存：${error.message}`);
     } finally {
       if (submit) {
         submit.disabled = false;
@@ -862,21 +990,95 @@ async function publishToSpace(space, data, syncGithub) {
   throw new Error('未知发布空间');
 }
 
-function openPhoto(id) {
-  const photo = state.gallery.albums.find((item) => item.id === id);
-  if (!photo) return;
+let viewerLastFocus = null;
+
+function getPhotoViewer() {
   let viewer = $('.viewer');
-  if (!viewer) {
-    viewer = document.createElement('div');
-    viewer.className = 'viewer';
-    viewer.innerHTML = '<article class="viewer-card card glass glass-l4"></article>';
-    document.body.appendChild(viewer);
-    viewer.addEventListener('click', (event) => { if (event.target === viewer) viewer.classList.remove('is-open'); });
-  }
-  $('.viewer-card', viewer).innerHTML = `${photoMarkup(photo, { sizeClass: 'viewer-photo', fit: 'contain', aspect: 'auto' })}<h2>${escapeHtml(photo.title)}</h2><p>${escapeHtml(photo.caption)}</p><p class="muted">${escapeHtml(photo.date)} · ${escapeHtml(photo.place)}</p><button class="liquid-button" type="button">关闭</button>`;
-  $('.viewer-card .liquid-button', viewer).addEventListener('click', () => viewer.classList.remove('is-open'));
+  if (viewer) return viewer;
+  viewer = document.createElement('div');
+  viewer.className = 'viewer';
+  viewer.setAttribute('role', 'dialog');
+  viewer.setAttribute('aria-modal', 'true');
+  viewer.setAttribute('aria-label', '照片查看器');
+  viewer.innerHTML = '<article class="viewer-card card glass glass-l4"></article>';
+  document.body.appendChild(viewer);
+  viewer.addEventListener('click', (event) => {
+    if (event.target === viewer || event.target.closest('[data-viewer-close]')) {
+      closePhotoViewer();
+      return;
+    }
+    const stepButton = event.target.closest('[data-viewer-step]');
+    if (stepButton) stepPhoto(Number(stepButton.dataset.viewerStep));
+  });
+  document.addEventListener('keydown', (event) => {
+    const activeViewer = $('.viewer');
+    if (!activeViewer?.classList.contains('is-open')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closePhotoViewer();
+    }
+    if (event.key === 'ArrowLeft') stepPhoto(-1);
+    if (event.key === 'ArrowRight') stepPhoto(1);
+  });
+  return viewer;
+}
+
+function renderPhotoViewer(photo) {
+  const viewer = getPhotoViewer();
+  const photos = state.gallery?.albums || [];
+  const index = Math.max(0, photos.findIndex((item) => item.id === photo.id));
+  viewer.dataset.photoIndex = String(index);
+  viewer.dataset.photoId = photo.id;
+  const navigation = photos.length > 1
+    ? `<div class="viewer-nav">
+        <button class="ghost-button" type="button" data-viewer-step="-1">← 上一张</button>
+        <span class="pill">${index + 1} / ${photos.length}</span>
+        <button class="ghost-button" type="button" data-viewer-step="1">下一张 →</button>
+      </div>`
+    : '';
+  $('.viewer-card', viewer).innerHTML = `
+    <button class="icon-button viewer-close" type="button" data-viewer-close aria-label="关闭照片">×</button>
+    ${photoMarkup(photo, { sizeClass: 'viewer-photo', fit: 'contain', aspect: 'auto', captionHtml: '', interactive: false, variant: 'original' })}
+    <div class="viewer-copy">
+      <h2>${escapeHtml(photo.title)}</h2>
+      ${photo.caption ? `<p>${escapeHtml(photo.caption)}</p>` : ''}
+      <p class="muted">${escapeHtml(photo.date || '')}${photo.place ? ` · ${escapeHtml(photo.place)}` : ''}</p>
+    </div>
+    ${navigation}
+  `;
   hydrateVisiblePhotos(viewer);
+}
+
+function openPhoto(id) {
+  const photo = state.gallery?.albums?.find((item) => item.id === id);
+  if (!photo) return;
+  const viewer = getPhotoViewer();
+  if (!viewer.classList.contains('is-open')) viewerLastFocus = document.activeElement;
+  renderPhotoViewer(photo);
   viewer.classList.add('is-open');
+  document.body.classList.add('viewer-open');
+  $('.viewer-close', viewer)?.focus({ preventScroll: true });
+}
+
+function closePhotoViewer() {
+  const viewer = $('.viewer');
+  if (!viewer?.classList.contains('is-open')) return;
+  viewer.classList.remove('is-open');
+  document.body.classList.remove('viewer-open');
+  if (viewerLastFocus && document.contains(viewerLastFocus)) {
+    viewerLastFocus.focus({ preventScroll: true });
+  }
+  viewerLastFocus = null;
+}
+
+function stepPhoto(step) {
+  const viewer = $('.viewer');
+  const photos = state.gallery?.albums || [];
+  if (!viewer?.classList.contains('is-open') || photos.length < 2) return;
+  const current = Number(viewer.dataset.photoIndex) || 0;
+  const next = photos[(current + step + photos.length) % photos.length];
+  renderPhotoViewer(next);
+  $('.viewer-close', viewer)?.focus({ preventScroll: true });
 }
 
 function bindPlayerEvents() {
@@ -913,6 +1115,14 @@ function updatePlayer() {
     $('#trackArtist').textContent = '上传一首无损音乐开始播放';
     $('#trackMeta').textContent = '支持 FLAC / WAV / AIFF / ALAC / M4A / APE / DSF';
     $('#trackList').innerHTML = '<p class="muted">歌单还是空的。</p>';
+    const audio = $('#audioElement');
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      delete audio.dataset.src;
+      audio.load();
+    }
+    $('#playerProgress span').style.width = '0%';
     return;
   }
   if (state.music.nowPlaying >= tracks.length) state.music.nowPlaying = 0;
@@ -941,15 +1151,43 @@ function resolveTrackSrc(track) {
   return resolveMediaSrc(track.src);
 }
 
-function playTrack(index) {
+async function playTrack(index) {
   if (!state.music.tracks[index]) return;
   state.music.nowPlaying = index;
   persistLocalTracks();
   updatePlayer();
   const audio = $('#audioElement');
-  const src = resolveTrackSrc(state.music.tracks[index]);
+  const track = state.music.tracks[index];
+  let src = resolveTrackSrc(track);
+  if (!src && track.local) {
+    const blob = await getAudioBlob(track.id);
+    if (blob) {
+      track.objectUrl = URL.createObjectURL(blob);
+      state.objectUrls.set(track.id, track.objectUrl);
+      updatePlayer();
+      src = track.objectUrl;
+    }
+  }
   if (!src) return toast('这首歌还没有可播放文件。请上传音频，或把无损文件放到 data/music/files/。');
-  audio.play().catch(() => toast('浏览器暂时无法播放这个格式；文件仍已加入歌单。推荐 FLAC / WAV / ALAC(M4A)。'));
+  try {
+    await audio.play();
+  } catch {
+    if (!track.objectUrl && hasGithubConfig() && track.src) {
+      const blob = await fetchGithubMediaBlob(track.src);
+      if (blob) {
+        track.objectUrl = URL.createObjectURL(blob);
+        state.objectUrls.set(track.id, track.objectUrl);
+        updatePlayer();
+        try {
+          await audio.play();
+          return;
+        } catch {
+          // Fall through to the format hint below.
+        }
+      }
+    }
+    toast('浏览器暂时无法播放这个格式；文件仍已加入歌单。推荐 FLAC / WAV / ALAC(M4A)。');
+  }
 }
 
 function togglePlayback() {
@@ -978,7 +1216,7 @@ async function addUploadedTracks(files, syncGithub) {
       try {
         if (file.size >= GITHUB_FILE_LIMIT_BYTES) throw new Error('GitHub 单文件必须小于 100MB；大音乐可本机播放，但不能通过 GitHub Contents API 上传');
         await uploadBinaryToGithub(track.src, new Uint8Array(await file.arrayBuffer()), `Add music ${track.fileName}`);
-        track.local = false;
+        track.storage = 'indexedDB';
         track.synced = true;
       } catch (error) {
         toast(`《${track.title}》已加入本机歌单，GitHub 上传失败：${error.message}`);
@@ -1021,7 +1259,8 @@ async function createTrackFromFile(file) {
     src: `data/music/files/${fileName}`,
     fileName,
     objectUrl,
-    local: true
+    local: true,
+    storage: 'indexedDB'
   };
 }
 
@@ -1057,6 +1296,13 @@ function clampNumber(value, min, max, fallback) {
   return Math.min(max, Math.max(min, number));
 }
 
+function localDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function createLocalId(prefix, seed) {
   return `${prefix}-${Date.now()}-${slugify(seed || prefix)}`;
 }
@@ -1072,7 +1318,7 @@ async function publishRoomNote(data, syncGithub) {
     id: createLocalId('note', data.get('title')),
     title: cleanText(data.get('title'), '未命名便签'),
     content: cleanText(data.get('content')),
-    date: new Date().toISOString().slice(0, 10)
+    date: localDateString()
   };
   state.notes.items.unshift(note);
   persistLocalCollection('notes', state.notes.items);
@@ -1094,6 +1340,7 @@ async function publishDiary(data, syncGithub) {
     try {
       await uploadDraftToGithub(draft);
       await persistDiaryIndexToGithub();
+      removeLocalDraft(diaryId(draft));
     } catch (error) {
       draft.syncWarning = `文章已保存在本机，但 GitHub 同步失败：${error.message}`;
     }
@@ -1112,7 +1359,7 @@ async function publishPhoto(data, syncGithub) {
     title: cleanText(data.get('title'), '未命名照片'),
     caption: cleanText(data.get('caption')),
     place: cleanText(data.get('place'), '未知地点'),
-    date: cleanText(data.get('date'), new Date().toISOString().slice(0, 10)),
+    date: cleanText(data.get('date'), localDateString()),
     src: '',
     path: `data/gallery/originals/${filename}`,
     fileName: filename,
@@ -1134,6 +1381,11 @@ async function publishPhoto(data, syncGithub) {
     try {
       await uploadBinaryToGithub(photo.path, new Uint8Array(await file.arrayBuffer()), `Add photo ${filename}`);
       photo.synced = true;
+      try {
+        await uploadPhotoDerivatives(photo, file);
+      } catch (error) {
+        console.warn('照片缩略图生成或上传失败，保留原图：', error);
+      }
       persistLocalCollection('gallery', state.gallery.albums);
       await persistCollectionToGithub('photo');
     } catch (error) {
@@ -1150,7 +1402,7 @@ async function publishMood(data, syncGithub) {
     emoji: parts.emoji,
     label: parts.label,
     value: clampNumber(data.get('value'), 0, 100, 72),
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateString(),
     time: new Date().toTimeString().slice(0, 5),
     weather: cleanText(data.get('weather'), '未记录天气'),
     location: cleanText(data.get('location'), '未知地点')
@@ -1171,7 +1423,7 @@ async function publishTimeline(data, syncGithub) {
     id: createLocalId('timeline', data.get('title')),
     title: cleanText(data.get('title'), '未命名时刻'),
     summary: cleanText(data.get('summary')),
-    date: cleanText(data.get('date'), new Date().toISOString().slice(0, 10)),
+    date: cleanText(data.get('date'), localDateString()),
     kind: cleanText(data.get('kind'), '记录')
   };
   state.timeline.events.unshift(event);
@@ -1223,7 +1475,7 @@ async function publishCapsule(data, syncGithub) {
     title: cleanText(data.get('title'), '未命名胶囊'),
     preview: cleanText(data.get('preview')),
     content: cleanText(data.get('content')),
-    unlock: cleanText(data.get('unlock'), new Date().toISOString().slice(0, 10)),
+    unlock: cleanText(data.get('unlock'), localDateString()),
     status: 'sealed'
   };
   state.capsule.items.unshift(item);
@@ -1240,7 +1492,7 @@ async function publishAiEcho(data, syncGithub) {
     id: createLocalId('ai', data.get('title')),
     title: cleanText(data.get('title'), '未命名回声'),
     content: cleanText(data.get('content')),
-    date: new Date().toISOString().slice(0, 10)
+    date: localDateString()
   };
   state.aiEchoes.unshift(item);
   persistLocalCollection('ai', state.aiEchoes);
@@ -1257,9 +1509,8 @@ async function hydrateLocalPhotos(gallery) {
       photo.objectUrl = '';
     }
     if (photo.objectUrl) continue;
-    let blob = null;
-    if (photo.storage === 'indexedDB' || photo.local) blob = await getPhotoBlob(photo.id);
-    if (!blob) blob = await fetchGithubMediaBlob(photo.path || photo.src || photo.thumbnail);
+    if (!(photo.storage === 'indexedDB' || photo.local)) continue;
+    const blob = await getPhotoBlob(photo.id);
     if (!blob) continue;
     const url = URL.createObjectURL(blob);
     photo.objectUrl = url;
@@ -1292,13 +1543,16 @@ function bindPhotoImage(image) {
     const photo = state.gallery?.albums?.find((item) => item.id === image.dataset.photoId);
     if (!photo) return;
     if (!photo.objectUrl) {
-      const blob = await fetchGithubMediaBlob(photo.path || photo.src || photo.thumbnail);
-      if (blob) {
+      const paths = [photo.display, photo.thumbnailLarge, photo.thumbnail, photo.path || photo.src].filter(Boolean);
+      for (const path of paths) {
+        const blob = await fetchGithubMediaBlob(path);
+        if (!blob) continue;
         const url = URL.createObjectURL(blob);
         photo.objectUrl = url;
         state.objectUrls.set(photo.id, url);
         image.src = url;
         $$('.photo-image').filter((node) => node.dataset.photoId === photo.id).forEach((node) => { node.src = url; });
+        break;
       }
     }
   };
@@ -1332,6 +1586,92 @@ function readImageAspectRatio(file) {
   });
 }
 
+async function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('图片读取失败'));
+    };
+    image.src = url;
+  });
+}
+
+function canvasToPhotoBlob(canvas) {
+  return new Promise((resolve) => {
+    canvas.toBlob((webp) => {
+      if (webp && webp.type === 'image/webp') {
+        resolve({ blob: webp, extension: 'webp' });
+        return;
+      }
+      canvas.toBlob((jpeg) => resolve({ blob: jpeg, extension: 'jpg' }), 'image/jpeg', 0.84);
+    }, 'image/webp', 0.84);
+  });
+}
+
+async function createPhotoDerivatives(file, sourcePath) {
+  if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') return null;
+  let source = null;
+  try {
+    source = typeof createImageBitmap === 'function'
+      ? await createImageBitmap(file, { imageOrientation: 'from-image' })
+      : await loadImageElement(file);
+  } catch {
+    return null;
+  }
+  const width = source.width || source.naturalWidth || 0;
+  const height = source.height || source.naturalHeight || 0;
+  if (!width || !height) return null;
+  const stem = String(sourcePath || file.name || 'photo').split('/').pop().replace(/\.[^.]+$/, '');
+  const targets = [
+    { key: 'thumbnail', width: 480 },
+    { key: 'thumbnailLarge', width: 960 },
+    { key: 'display', width: 1600 }
+  ];
+  const outputs = [];
+  for (const target of targets) {
+    const targetWidth = Math.min(target.width, width);
+    const targetHeight = Math.max(1, Math.round((height * targetWidth) / width));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, targetWidth, targetHeight);
+    const { blob, extension } = await canvasToPhotoBlob(canvas);
+    if (!blob) return null;
+    outputs.push({
+      key: target.key,
+      width: targetWidth,
+      blob,
+      path: `data/gallery/thumbnails/${stem}-${targetWidth}.${extension}`
+    });
+  }
+  if (typeof source.close === 'function') source.close();
+  return outputs;
+}
+
+async function uploadPhotoDerivatives(photo, file) {
+  const outputs = await createPhotoDerivatives(file, photo.path || photo.src);
+  if (!outputs) return false;
+  for (const output of outputs) {
+    await uploadBinaryToGithub(
+      output.path,
+      new Uint8Array(await output.blob.arrayBuffer()),
+      `Add photo thumbnail ${output.path.split('/').pop()}`
+    );
+    photo[output.key] = output.path;
+  }
+  return true;
+}
+
 function applyPhotoNaturalSize(image) {
   const width = image.naturalWidth || 0;
   const height = image.naturalHeight || 0;
@@ -1357,15 +1697,6 @@ function applyPhotoNaturalSize(image) {
   }
 }
 
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('图片读取失败'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function mergeLocalTracks(music) {
   const remoteTracks = (music?.tracks || []).map((track, index) => ({
     id: track.id || `remote-${index}-${slugify(track.title || 'track')}`,
@@ -1387,16 +1718,27 @@ function mergeLocalTracks(music) {
 }
 
 async function hydrateLocalTracks(music) {
+  let changed = false;
   for (const track of music.tracks) {
+    if (track.objectUrl && !String(track.objectUrl).startsWith('blob:')) track.objectUrl = '';
     if (track.objectUrl) continue;
-    let blob = null;
-    if (track.local) blob = await getAudioBlob(track.id);
-    if (!blob) blob = await fetchGithubMediaBlob(track.src);
-    if (!blob) continue;
-    const url = URL.createObjectURL(blob);
-    track.objectUrl = url;
-    state.objectUrls.set(track.id, url);
+    if (!(track.local || track.storage === 'indexedDB')) continue;
+    const blob = await getAudioBlob(track.id);
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      track.objectUrl = url;
+      track.local = true;
+      track.storage = 'indexedDB';
+      state.objectUrls.set(track.id, url);
+    } else if (track.local || track.storage === 'indexedDB') {
+      // A remote-derived entry saved by an older version can claim to be local.
+      // Without a real IndexedDB blob it belongs to the remote playlist.
+      track.local = false;
+      delete track.storage;
+      changed = true;
+    }
   }
+  if (changed) writeLocalJson(STORAGE_KEYS.tracks, localTrackStoragePayload(music.tracks));
   return music;
 }
 
@@ -1406,11 +1748,14 @@ async function persistAudioBlobs(tracks, files) {
   }
 }
 
+function localTrackStoragePayload(tracks = []) {
+  return (tracks || [])
+    .filter((track) => track.local && track.storage === 'indexedDB')
+    .map(({ objectUrl, ...track }) => ({ ...track, local: true, storage: 'indexedDB' }));
+}
+
 function persistLocalTracks() {
-  const local = (state.music.tracks || [])
-    .filter((track) => track.local || track.objectUrl)
-    .map(({ objectUrl, ...track }) => ({ ...track, local: true }));
-  writeLocalJson(STORAGE_KEYS.tracks, local);
+  writeLocalJson(STORAGE_KEYS.tracks, localTrackStoragePayload(state.music?.tracks || []));
 }
 
 function rebuildMoodMonthly() {
@@ -1423,7 +1768,7 @@ async function persistMusicIndexToGithub() {
     nowPlaying: state.music.nowPlaying || 0,
     tracks: state.music.tracks
       .filter((track) => !track.local || track.synced)
-      .map(({ objectUrl, local, synced, ...track }) => track)
+      .map(({ objectUrl, local, synced, storage, ...track }) => track)
   };
   await uploadTextToGithub('data/music/tracks.json', JSON.stringify(payload, null, 2), 'Update music playlist');
 }
@@ -1454,7 +1799,7 @@ function formatLabel(format) {
 }
 
 function buildDraft(form) {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDateString();
   const title = cleanText(form.get('title'), '未命名记录');
   const content = cleanText(form.get('content'));
   const tags = cleanText(form.get('tags')).split(',').map((tag) => tag.trim()).filter(Boolean);
@@ -1486,6 +1831,11 @@ function saveLocalDraft(draft) {
   drafts.unshift(draft);
   writeLocalJson(STORAGE_KEYS.drafts, drafts);
   state.diaries = applyDiaryDeletions(dedupeDiaries([draft, ...state.diaries]));
+}
+
+function removeLocalDraft(id) {
+  const drafts = readLocalJson(STORAGE_KEYS.drafts, []).filter((item) => diaryId(item) !== id);
+  writeLocalJson(STORAGE_KEYS.drafts, drafts);
 }
 
 function dedupeDiaries(items) {
@@ -1577,6 +1927,10 @@ async function deletePublishedItem(type, id) {
     await deletePhotoBlob(id);
     const photoPath = repoFilePath(photo?.path || photo?.src);
     if (photoPath) pendingFileDeletes.push({ path: photoPath, message: `Delete photo ${photo.title}` });
+    for (const derivative of [photo?.thumbnail, photo?.thumbnailLarge, photo?.display]) {
+      const derivativePath = repoFilePath(derivative);
+      if (derivativePath) pendingFileDeletes.push({ path: derivativePath, message: `Delete photo thumbnail ${photo.title}` });
+    }
   } else if (type === 'music') {
     const track = state.music.tracks.find((item) => item.id === id);
     if (track?.objectUrl) URL.revokeObjectURL(track.objectUrl);
@@ -1663,6 +2017,24 @@ async function deleteDiary(id) {
     toast('这篇文字已删除。');
   } catch (error) {
     toast(`本机已删除。GitHub 同步失败：${error.message}`);
+  }
+}
+
+async function publishLocalDiaryDraft(id) {
+  if (!state.adminMode) return toast('当前是访客模式，请先进入管理模式。');
+  if (!hasGithubConfig()) return toast('请先在设置页填写 GitHub Owner / Repo / Token。');
+  const diary = state.diaries.find((item) => diaryId(item) === id);
+  if (!diary || diary.visibility !== 'draft') return;
+  const publicDiary = { ...diary, visibility: 'public' };
+  try {
+    await uploadDraftToGithub(publicDiary);
+    saveLocalDraft(publicDiary);
+    await persistDiaryIndexToGithub();
+    removeLocalDraft(id);
+    renderRoute();
+    toast(`《${diary.title}》已发布到 GitHub。`);
+  } catch (error) {
+    toast(`发布草稿失败：${error.message}`);
   }
 }
 
@@ -1849,11 +2221,18 @@ function bindAuthDialog() {
   if (form.elements.owner) form.elements.owner.value = config.owner || '';
   if (form.elements.repo) form.elements.repo.value = config.repo || '';
   if (form.elements.branch) form.elements.branch.value = config.branch || 'main';
-  if (form.elements.token) form.elements.token.value = config.token || '';
+  if (form.elements.token) {
+    form.elements.token.value = '';
+    if (config.token) form.elements.token.placeholder = 'Token 已保存；留空沿用，填写则替换';
+  }
+  const markPromptSeen = () => {
+    try { sessionStorage.setItem(STORAGE_KEYS.authPromptSeen, 'true'); } catch { /* Session storage is optional. */ }
+  };
   $('#visitorButton')?.addEventListener('click', () => {
     setAdminMode(false);
     dialog.close();
   });
+  dialog.addEventListener('close', markPromptSeen);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const submit = form.querySelector('button[type="submit"]');
@@ -1866,10 +2245,11 @@ function bindAuthDialog() {
       const owner = String(form.elements.owner.value || '').trim();
       const repo = String(form.elements.repo.value || '').trim();
       const branch = String(form.elements.branch.value || 'main').trim() || 'main';
-      const token = String(form.elements.token.value || '').trim();
+      const token = String(form.elements.token.value || '').trim() || getConfig().token || '';
       if (!owner || !repo || !token) throw new Error('请填写 GitHub Owner、仓库名和 Token');
-      writeLocalJson(STORAGE_KEYS.github, { owner, repo, branch, token });
-      await verifyGithubAccess({ owner, repo, branch, token });
+      const nextConfig = { owner, repo, branch, token };
+      await verifyGithubAccess(nextConfig);
+      writeLocalJson(STORAGE_KEYS.github, nextConfig);
       setAdminMode(true);
       await loadData();
       dialog.close();
@@ -1883,7 +2263,9 @@ function bindAuthDialog() {
       }
     }
   });
-  if (!state.adminMode) dialog.showModal();
+  let promptSeen = false;
+  try { promptSeen = sessionStorage.getItem(STORAGE_KEYS.authPromptSeen) === 'true'; } catch { /* Session storage is optional. */ }
+  if (!state.adminMode && !promptSeen) dialog.showModal();
 }
 
 async function verifyGithubAccess(config) {
@@ -1914,8 +2296,15 @@ async function syncAllLocalToGithub() {
   };
   try {
     record('开始同步本机数据到 GitHub…');
+    const localDrafts = readLocalJson(STORAGE_KEYS.drafts, []);
+    const pendingDrafts = localDrafts.filter((draft) => draft.visibility === 'public' && draft.filename);
+    for (const draft of pendingDrafts) {
+      await uploadDraftToGithub(draft);
+      record(`日记《${draft.title}》已上传。`);
+    }
     await persistDiaryIndexToGithub();
     record('日记索引已同步。');
+    for (const draft of pendingDrafts) removeLocalDraft(diaryId(draft));
     await syncPendingLocalMedia(record);
     await syncPendingAttachments(record);
     for (const type of ['mood', 'timeline', 'knowledge', 'capsule', 'note', 'map', 'ai', 'photo', 'music']) {
@@ -1947,13 +2336,24 @@ async function syncPendingAttachments(record = () => {}) {
 
 async function syncPendingLocalMedia(record = () => {}) {
   for (const photo of state.gallery.albums || []) {
-    if (!photo.local || photo.synced || !photo.path) continue;
+    if (!photo.local || !photo.path) continue;
+    if (photo.synced && photo.thumbnail && photo.thumbnailLarge && photo.display) continue;
     const blob = await getPhotoBlob(photo.id);
     if (!blob) { record(`照片《${photo.title}》缺少本机文件，已跳过二进制上传。`); continue; }
     if (blob.size >= GITHUB_FILE_LIMIT_BYTES) { record(`照片《${photo.title}》超过 100MB，已跳过。`); continue; }
-    await uploadBinaryToGithub(photo.path, new Uint8Array(await blob.arrayBuffer()), `Sync photo ${photo.fileName || photo.title}`);
-    photo.synced = true;
-    record(`照片《${photo.title}》已上传。`);
+    if (!photo.synced) {
+      await uploadBinaryToGithub(photo.path, new Uint8Array(await blob.arrayBuffer()), `Sync photo ${photo.fileName || photo.title}`);
+      photo.synced = true;
+      record(`照片《${photo.title}》已上传。`);
+    }
+    if (!photo.thumbnail || !photo.thumbnailLarge || !photo.display) {
+      try {
+        await uploadPhotoDerivatives(photo, blob);
+        record(`照片《${photo.title}》的缩略图已生成并上传。`);
+      } catch (error) {
+        record(`照片《${photo.title}》的缩略图上传失败：${error.message}`);
+      }
+    }
   }
   for (const track of state.music.tracks || []) {
     if (!track.local || track.synced || !track.src) continue;
@@ -2049,7 +2449,7 @@ function uniqueDataFileName(file, title, folder) {
 }
 
 function autoFileName(file, title) {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDateString();
   const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
   const base = slugify(title || file.name.replace(/\.[^.]+$/, ''));
   return `${date}-${base}${ext}`;
@@ -2069,7 +2469,7 @@ async function saveClassifiedFile(file, syncGithub, title) {
     if (file.size >= GITHUB_FILE_LIMIT_BYTES) throw new Error('照片必须小于 100MB');
     const photo = {
       id: createLocalId('photo', title || file.name), title: cleanText(title, file.name.replace(/\.[^.]+$/, '')),
-      caption: '', place: '未记录地点', date: new Date().toISOString().slice(0, 10), path, fileName: filename,
+      caption: '', place: '未记录地点', date: localDateString(), path, fileName: filename,
       fileSize: file.size, local: true, storage: 'indexedDB', size: 'square', palette: ['#d8c7ff', '#b8d9ff']
     };
     await putPhotoBlob(photo.id, file);
@@ -2083,6 +2483,11 @@ async function saveClassifiedFile(file, syncGithub, title) {
     if (syncGithub) {
       await uploadBinaryToGithub(path, new Uint8Array(await file.arrayBuffer()), `Add photo ${filename}`);
       photo.synced = true;
+      try {
+        await uploadPhotoDerivatives(photo, file);
+      } catch (error) {
+        console.warn('照片缩略图生成或上传失败，保留原图：', error);
+      }
       persistLocalCollection('gallery', state.gallery.albums);
       await persistCollectionToGithub('photo');
     }
@@ -2268,7 +2673,7 @@ function greeting() {
 }
 
 function formatDate(date) {
-  return date.replaceAll('-', '.');
+  return String(date || '').replaceAll('-', '.');
 }
 
 function pill(text) {
@@ -2277,7 +2682,12 @@ function pill(text) {
 
 function gradient(palette) {
   const colors = Array.isArray(palette) ? palette : [];
-  const [a = '#d8c8ff', b = '#b8d9ff'] = colors;
+  const safeColor = (value, fallback) => {
+    const text = String(value || '').trim();
+    return /^#[0-9a-f]{3,8}$/i.test(text) || /^(?:rgb|hsl)a?\([0-9.,%\s/]+\)$/i.test(text) ? text : fallback;
+  };
+  const a = safeColor(colors[0], '#d8c8ff');
+  const b = safeColor(colors[1], '#b8d9ff');
   return `linear-gradient(135deg, ${a}, ${b})`;
 }
 
@@ -2295,12 +2705,6 @@ function resolveMediaSrc(src) {
 function cssEscape(value) {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(String(value));
   return String(value).replace(/["\\]/g, '\\$&');
-}
-
-function cssUrl(src) {
-  const resolved = resolveMediaSrc(src);
-  if (!resolved) return 'none';
-  return `url("${resolved.replace(/\\\\/g, '\\\\\\\\').replace(/"/g, '\\"')}")`;
 }
 
 function markdownToHtml(markdown) {
@@ -2328,7 +2732,6 @@ function toast(message) {
     node.className = 'toast glass glass-l3';
     node.setAttribute('role', 'status');
     node.setAttribute('aria-live', 'polite');
-    Object.assign(node.style, { position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)', zIndex: 100, padding: '12px 16px', borderRadius: '999px', maxWidth: 'calc(100vw - 32px)', textAlign: 'center' });
     document.body.appendChild(node);
   }
   node.textContent = message;

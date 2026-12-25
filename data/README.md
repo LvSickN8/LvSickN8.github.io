@@ -24,7 +24,7 @@ data/
 ## 自动命名
 
 - 日记：`2026-08-25-moonlight.md`
-- 照片：`2026-08-25-window-light.jpg`
+- 照片：`data/gallery/originals/2026-08-25-window-light.jpg`，缩略图为 `data/gallery/thumbnails/2026-08-25-window-light-480.webp`、`-960.webp`、`-1600.webp`
 - 心情：写入 `mood.json` 的 entries 数组
 - 时间胶囊：写入 `capsule/capsules.json`
 

@@ -15,7 +15,10 @@
         "#d8c7ff",
         "#b8d9ff"
       ],
-      "aspectRatio": 1.3333
+      "aspectRatio": 1.3333,
+      "thumbnail": "data/gallery/thumbnails/2026-09-02-心情小城-480.webp",
+      "thumbnailLarge": "data/gallery/thumbnails/2026-09-02-心情小城-960.webp",
+      "display": "data/gallery/thumbnails/2026-09-02-心情小城-1600.webp"
     },
     {
       "id": "photo-1787958847348-山城小时光",
@@ -32,7 +35,10 @@
         "#d8c7ff",
         "#b8d9ff"
       ],
-      "aspectRatio": 0.75
+      "aspectRatio": 0.75,
+      "thumbnail": "data/gallery/thumbnails/2026-08-28-山城小时光-480.webp",
+      "thumbnailLarge": "data/gallery/thumbnails/2026-08-28-山城小时光-960.webp",
+      "display": "data/gallery/thumbnails/2026-08-28-山城小时光-1080.webp"
     },
     {
       "id": "photo-1787809648385-遇见神鹿",
@@ -49,7 +55,10 @@
       "palette": [
         "#d8c7ff",
         "#b8d9ff"
-      ]
+      ],
+      "thumbnail": "data/gallery/thumbnails/2026-08-27-遇见神鹿-480.webp",
+      "thumbnailLarge": "data/gallery/thumbnails/2026-08-27-遇见神鹿-960.webp",
+      "display": "data/gallery/thumbnails/2026-08-27-遇见神鹿-1254.webp"
     }
   ]
 }

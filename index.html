@@ -8,6 +8,11 @@
     <title>浮光 · Personal Space</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="浮光" />
     <link rel="stylesheet" href="css/tokens.css" />
     <link rel="stylesheet" href="css/glass.css" />
     <link rel="stylesheet" href="css/layout.css" />
@@ -38,7 +43,7 @@
 
     <dialog class="auth-dialog glass glass-l4" id="authDialog">
       <form class="auth-form" id="authForm">
-        <div class="dialog-head">
+        <div class="auth-head">
           <div>
             <small>Access Mode</small>
             <h2>进入浮光</h2>
@@ -65,8 +70,8 @@
       </button>
       <div class="dock-body" id="dockBody">
         <p>我会从日记、照片描述、标签与时间中，帮你重新理解过去的自己。</p>
-        <div class="ai-output" id="aiOutput">选择“生成本月回声”，查看一段温柔总结。</div>
-        <button class="liquid-button" id="aiButton" type="button">生成本月回声</button>
+        <div class="ai-output" id="aiOutput">点“查看最近回声”，重新读一遍最近的自己。</div>
+        <button class="liquid-button" id="aiButton" type="button">查看最近回声</button>
       </div>
     </aside>
 

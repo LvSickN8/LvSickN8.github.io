@@ -62,6 +62,19 @@ for (const ref of assetRefs) {
   if (!(await exists(ref))) failures.push(`Service Worker 引用了不存在的资源：${ref}`);
 }
 
+const manifest = await readJsonSafe('manifest.json');
+for (const icon of manifest.icons || []) {
+  const ref = repoRelative(icon.src);
+  if (ref && !(await exists(ref))) failures.push(`Manifest 引用了不存在的图标：${ref}`);
+}
+
+const html = await readFile(path.join(root, 'index.html'), 'utf8');
+const htmlRefs = [...html.matchAll(/(?:href|src)="((?!https?:|#|data:)[^"]+)"/g)].map((match) => match[1]);
+for (const ref of htmlRefs) {
+  if (ref.endsWith('/')) continue;
+  if (!(await exists(ref))) failures.push(`index.html 引用了不存在的资源：${ref}`);
+}
+
 const diaryIndex = await readJsonSafe('data/diary/index.json');
 for (const diary of diaryIndex.items || []) {
   if (!diary.sourcePath) continue;
@@ -70,16 +83,22 @@ for (const diary of diaryIndex.items || []) {
 
 const gallery = await readJsonSafe('data/gallery/gallery.json');
 for (const photo of gallery.albums || []) {
-  const refs = [repoRelative(photo.thumbnail), repoRelative(photo.src), repoRelative(photo.path)].filter(Boolean);
+  const refs = [
+    repoRelative(photo.thumbnail),
+    repoRelative(photo.thumbnailLarge),
+    repoRelative(photo.display),
+    repoRelative(photo.src),
+    repoRelative(photo.path)
+  ].filter(Boolean);
   for (const ref of refs) {
-    if (!(await exists(ref))) warnings.push(`照片索引引用了本地不存在的资源：${ref}（如果文件只在 GitHub 远端，管理模式下会用 Token 读取）`);
+    if (!(await exists(ref))) failures.push(`照片索引引用了不存在的资源：${ref}`);
   }
 }
 
 const music = await readJsonSafe('data/music/tracks.json');
 for (const track of music.tracks || []) {
   const ref = repoRelative(track.src);
-  if (ref && !(await exists(ref))) warnings.push(`音乐索引引用了本地不存在的资源：${ref}（如果文件只在 GitHub 远端，管理模式下会用 Token 读取）`);
+  if (ref && !(await exists(ref))) failures.push(`音乐索引引用了不存在的资源：${ref}`);
 }
 
 if (warnings.length) console.warn(warnings.join('\n'));

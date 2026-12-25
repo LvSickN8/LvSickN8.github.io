@@ -1,9 +1,13 @@
-const CACHE_NAME = 'fuguang-liquid-glass-v17';
+const CACHE_NAME = 'fuguang-liquid-glass-v18';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './assets/icon.svg',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+  './assets/icon-maskable-512.png',
+  './assets/apple-touch-icon.png',
   './css/tokens.css',
   './css/glass.css',
   './css/layout.css',
@@ -26,7 +30,16 @@ const APP_SHELL = [
   './assets/photos/desk.svg',
   './assets/photos/night-walk.svg',
   './assets/photos/cloud.svg',
-  './assets/photos/tea.svg'
+  './assets/photos/tea.svg',
+  './data/gallery/thumbnails/2026-09-02-心情小城-480.webp',
+  './data/gallery/thumbnails/2026-09-02-心情小城-960.webp',
+  './data/gallery/thumbnails/2026-08-28-山城小时光-480.webp',
+  './data/gallery/thumbnails/2026-08-28-山城小时光-960.webp',
+  './data/gallery/thumbnails/2026-08-27-遇见神鹿-480.webp',
+  './data/gallery/thumbnails/2026-08-27-遇见神鹿-960.webp',
+  './data/gallery/thumbnails/2026-09-02-心情小城-1600.webp',
+  './data/gallery/thumbnails/2026-08-28-山城小时光-1080.webp',
+  './data/gallery/thumbnails/2026-08-27-遇见神鹿-1254.webp'
 ];
 
 self.addEventListener('install', (event) => {
@@ -59,14 +72,43 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Range requests for large media are left to the browser and the network.
+  if (isMusicFile(url.pathname) || url.pathname.includes('/data/gallery/originals/')) return;
+
+  if (url.pathname.includes('/data/gallery/thumbnails/')) {
+    event.respondWith(cacheFirst(event.request));
+    return;
+  }
+
   const isDataFile = url.pathname.includes('/data/');
-  event.respondWith(isDataFile ? networkFirst(event.request) : cacheFirst(event.request));
+  if (isDataFile) {
+    event.respondWith(networkFirst(event.request));
+    return;
+  }
+  if (/\.(?:css|js)$/i.test(url.pathname)) {
+    event.respondWith(staleWhileRevalidate(event.request));
+    return;
+  }
+  event.respondWith(cacheFirst(event.request));
 });
+
+function isMusicFile(pathname) {
+  return /\.(?:flac|wav|aiff?|alac|m4a|aac|ape|dsf|dff|ogg|opus|mp3)$/i.test(pathname);
+}
 
 async function cacheFirst(request) {
   const cached = await caches.match(request);
   if (cached) return cached;
   return fetchAndCache(request);
+}
+
+async function staleWhileRevalidate(request) {
+  const cached = await caches.match(request);
+  const network = fetchAndCache(request).catch((error) => {
+    if (cached) return cached;
+    throw error;
+  });
+  return cached || network;
 }
 
 async function networkFirst(request, fallbackUrl) {

@@ -3,13 +3,56 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
     <title>浮光 · 回到房间</title>
-    <script>
-      const path = location.pathname.replace(/\/404\.html$/, '/');
-      location.replace(path + location.search + location.hash);
-    </script>
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        min-height: 100vh;
+        margin: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        color: #211a2f;
+        font-family: "SF Pro Display", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+        background:
+          radial-gradient(circle at 18% 18%, #f5f0ff, transparent 42%),
+          radial-gradient(circle at 82% 76%, #ffd9ec, transparent 46%),
+          linear-gradient(135deg, #f8f5ff, #e8ddff);
+      }
+      main {
+        width: min(440px, 100%);
+        padding: 36px 28px;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 32px;
+        background: rgba(255, 255, 255, 0.5);
+        box-shadow: 0 20px 50px rgba(64, 43, 115, 0.12);
+        text-align: center;
+      }
+      small { letter-spacing: 0.18em; color: rgba(33, 26, 47, 0.6); }
+      h1 { margin: 10px 0 12px; font-size: clamp(28px, 8vw, 40px); letter-spacing: -0.04em; }
+      p { margin: 0 0 22px; line-height: 1.8; color: rgba(33, 26, 47, 0.66); }
+      a {
+        display: inline-flex;
+        min-height: 46px;
+        align-items: center;
+        padding: 0 20px;
+        border-radius: 999px;
+        color: #211a2f;
+        font-weight: 700;
+        text-decoration: none;
+        background: linear-gradient(135deg, #fff, #d8c8ff);
+        box-shadow: 0 10px 30px rgba(64, 43, 115, 0.12);
+      }
+    </style>
   </head>
   <body>
-    <p><a href="./">回到浮光</a></p>
+    <main>
+      <small>FULGOR · 404</small>
+      <h1>这扇门后面还没有房间</h1>
+      <p>地址可能写错了，也可能那束光换了一个位置。</p>
+      <a href="/">回到浮光</a>
+    </main>
   </body>
 </html>

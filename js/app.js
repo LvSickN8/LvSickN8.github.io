@@ -13,8 +13,8 @@ const routes = [
 
 const mobilePrimaryRoutes = ['home', 'diary', 'gallery', 'mood'];
 const mobileMoreRoutes = ['timeline', 'knowledge', 'map', 'capsule', 'ai', 'settings'];
-const themeLabels = { dawn: '晨曦', day: '白昼', dusk: '黄昏', night: '深夜' };
-const themeColors = { dawn: '#F5F0FF', day: '#F8F5FF', dusk: '#F0DCFF', night: '#171321' };
+const themeColors = { day: '#F8F5FF', night: '#171321' };
+const THEME_STORAGE_KEY = 'fuguang.theme';
 
 const state = {
   profile: null,
@@ -38,7 +38,6 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const app = $('#app');
-const nav = $('#nav');
 const LOSSLESS_EXTS = ['flac', 'wav', 'aiff', 'aif', 'alac', 'm4a', 'ape', 'dsf', 'dff'];
 const GITHUB_FILE_LIMIT_BYTES = 100 * 1024 * 1024;
 const STORAGE_KEYS = {
@@ -95,8 +94,7 @@ const publishSpaces = {
 init();
 
 async function init() {
-  applyTimeTheme();
-  renderNav();
+  applyTheme(readThemePreference());
   renderMobileNav();
   initAuthMode();
   bindShellEvents();
@@ -285,30 +283,20 @@ function relativeUrl(url) {
   }
 }
 
-function renderNav() {
-  nav.innerHTML = routes.map((route) => `<a href="#${route.id}" data-route="${route.id}">${route.label}</a>`).join('');
-}
-
 function renderMobileNav() {
   const mobile = document.createElement('nav');
   mobile.className = 'mobile-nav glass glass-l3';
-  mobile.setAttribute('aria-label', '移动端导航');
+  mobile.setAttribute('aria-label', '主导航');
   const primary = mobilePrimaryRoutes.map((id) => routes.find((route) => route.id === id)).filter(Boolean);
   mobile.innerHTML = [
-    ...primary.map((route) => `<a class="pill mobile-nav-item" href="#${route.id}" data-route="${route.id}" title="${route.label}"><strong>${route.icon}</strong><span>${route.label}</span></a>`),
-    '<a class="pill mobile-nav-item" href="#more" data-route="more" title="更多"><strong>⋯</strong><span>更多</span></a>'
+    ...primary.map((route) => `<a class="pill mobile-nav-item" href="#${route.id}" data-route="${route.id}" title="${route.label}" aria-label="${route.label}"><strong>${route.icon}</strong><span>${route.label}</span></a>`),
+    '<a class="pill mobile-nav-item" href="#more" data-route="more" title="更多" aria-label="更多"><strong>⋯</strong><span>更多</span></a>'
   ].join('');
   document.body.appendChild(mobile);
 }
 
 function bindShellEvents() {
   window.addEventListener('hashchange', routeFromHash);
-  $('#themeButton').addEventListener('click', () => {
-    const order = ['dawn', 'day', 'dusk', 'night'];
-    const current = order.indexOf(state.themeMode || getTimeTheme());
-    state.themeMode = order[(current + 1) % order.length];
-    applyTimeTheme(state.themeMode);
-  });
   $('#playerToggle').addEventListener('click', () => togglePanel('#musicPlayer', '#playerToggle'));
   bindPlayerEvents();
   refreshMusicSyncDefault();
@@ -319,48 +307,6 @@ function bindShellEvents() {
   $('#aiButton').addEventListener('click', () => $('#aiOutput').textContent = generateMemoryEcho());
   bindCaptureDialog();
   bindAuthDialog();
-  bindHeaderAutoHide();
-}
-
-function revealHeader() {
-  $('.shell-header')?.classList.remove('is-hidden');
-}
-
-function bindHeaderAutoHide() {
-  const header = $('.shell-header');
-  if (!header) return;
-  const mobile = window.matchMedia('(max-width: 768px)');
-  let lastY = window.scrollY;
-  let ticking = false;
-  const update = () => {
-    ticking = false;
-    if (!mobile.matches) {
-      revealHeader();
-      return;
-    }
-    const y = Math.max(0, window.scrollY);
-    const delta = y - lastY;
-    lastY = y;
-    if (y <= 64) {
-      revealHeader();
-      return;
-    }
-    if (delta > 8 && !header.contains(document.activeElement)) header.classList.add('is-hidden');
-    else if (delta < -8) header.classList.remove('is-hidden');
-  };
-  window.addEventListener('scroll', () => {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(update);
-  }, { passive: true });
-  const handleBreakpoint = () => {
-    lastY = window.scrollY;
-    if (!mobile.matches) revealHeader();
-  };
-  if (typeof mobile.addEventListener === 'function') mobile.addEventListener('change', handleBreakpoint);
-  else mobile.addListener?.(handleBreakpoint);
-  header.addEventListener('focusin', revealHeader);
-  if (mobile.matches && window.scrollY > 64) header.classList.add('is-hidden');
 }
 
 function bindCaptureDialog() {
@@ -439,24 +385,32 @@ function togglePanel(panelSelector, buttonSelector) {
   }
 }
 
-function applyTimeTheme(forced) {
-  const theme = forced || getTimeTheme();
-  document.body.classList.remove('theme-dawn', 'theme-day', 'theme-dusk', 'theme-night');
-  document.body.classList.add(`theme-${theme}`);
-  state.themeMode = theme;
-  const label = themeLabels[theme] || theme;
-  const button = $('#themeButton');
-  button?.setAttribute('title', `当前氛围：${label}`);
-  button?.setAttribute('aria-label', `切换时间氛围，当前：${label}`);
-  $('meta[name="theme-color"]')?.setAttribute('content', themeColors[theme] || '#F5F0FF');
+function readThemePreference() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'night' ? 'night' : 'day';
+  } catch {
+    return 'day';
+  }
 }
 
-function getTimeTheme() {
-  const hour = new Date().getHours();
-  if (hour >= 6 && hour < 10) return 'dawn';
-  if (hour >= 10 && hour < 18) return 'day';
-  if (hour >= 18 && hour < 23) return 'dusk';
-  return 'night';
+function applyTheme(theme) {
+  const normalized = theme === 'night' ? 'night' : 'day';
+  document.body.classList.remove('theme-day', 'theme-night');
+  document.body.classList.add(`theme-${normalized}`);
+  state.themeMode = normalized;
+  $('meta[name="theme-color"]')?.setAttribute('content', themeColors[normalized] || themeColors.day);
+  $$('input[name="theme"]').forEach((input) => {
+    input.checked = input.value === normalized;
+  });
+}
+
+function setTheme(theme) {
+  applyTheme(theme);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, state.themeMode);
+  } catch (error) {
+    console.warn('主题偏好保存失败：', error);
+  }
 }
 
 function routeFromHash() {
@@ -468,7 +422,6 @@ function routeFromHash() {
     state.route = routes.some((route) => route.id === id) || id === 'more' ? id : 'home';
   }
   closePhotoViewer();
-  revealHeader();
   const hasPublishedItem = Boolean(state.lastPublished && state.lastPublished.route === state.route);
   renderRoute();
   if (!hasPublishedItem) {
@@ -490,10 +443,6 @@ function resetScrollForRoute() {
 
 function renderRoute() {
   const activeNav = state.route.startsWith('publish-') ? state.route.replace('publish-', '') : state.route;
-  $$('#nav a').forEach((link) => {
-    const active = link.dataset.route === activeNav;
-    setNavActive(link, active);
-  });
   $$('.mobile-nav a').forEach((link) => {
     const route = link.dataset.route;
     const active = route === 'more'
@@ -638,6 +587,23 @@ const pages = {
     <section class="page">
       ${pageHeader('设置与数据', '所有数据可托管于 GitHub。公开内容直接展示，私密内容建议 AES-GCM 本地加密后再上传。')}
       <div class="settings-grid">
+        <article class="card glass glass-l2 appearance-card">
+          <div class="appearance-copy">
+            <span class="kicker">Appearance</span>
+            <h2>白天 / 夜间</h2>
+            <p class="muted">主题只在你手动切换时改变，不跟随时间。</p>
+          </div>
+          <div class="theme-switch" role="radiogroup" aria-label="主题">
+            <label class="theme-option">
+              <input type="radio" name="theme" value="day" ${state.themeMode === 'night' ? '' : 'checked'}>
+              <span>☀ 白天</span>
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="theme" value="night" ${state.themeMode === 'night' ? 'checked' : ''}>
+              <span>☾ 夜间</span>
+            </label>
+          </div>
+        </article>
         <form class="card glass glass-l2" id="githubForm">
           <h2>GitHub 同步</h2><p class="muted">填写仓库和 Fine-grained Token 后，发布、删除和同步会直接写入 GitHub 仓库的 <code>data/</code> 目录。Token 只保存在当前浏览器，不要提交到仓库。</p>
           <label>Owner<input name="owner" placeholder="github 用户名" value="${escapeHtml(getConfig().owner || '')}"></label>
@@ -989,6 +955,11 @@ function bindRouteEvents() {
     renderRoute();
   });
   $('[data-action="open-auth"]')?.addEventListener('click', () => $('#authDialog')?.showModal());
+  $$('input[name="theme"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (input.checked) setTheme(input.value);
+    });
+  });
 }
 
 async function handleSpacePublish(event) {
@@ -1162,7 +1133,7 @@ function bindPlayerEvents() {
   });
   document.addEventListener('click', (event) => {
     const panel = $('#musicPlayer');
-    if (!panel?.classList.contains('is-open') || !window.matchMedia('(max-width: 768px)').matches) return;
+    if (!panel?.classList.contains('is-open') || !window.matchMedia('(max-width: 1024px)').matches) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('#musicPlayer') || target?.closest('dialog[open]') || target?.closest('.viewer')) return;
     togglePanel('#musicPlayer', '#playerToggle');

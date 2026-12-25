@@ -40,7 +40,7 @@
   animation: just-published 2.4s var(--ease-glass) both;
 }
 
-[data-reveal], .page > * {
+.page > * {
   animation: card-in 0.6s var(--ease-glass) both;
 }
 

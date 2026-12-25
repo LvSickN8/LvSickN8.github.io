@@ -18,6 +18,7 @@ python3 -m http.server 8080
 - 通用“记录此刻”入口上传图片或音频时，会自动进入照片档案或音乐歌单；其他附件会按类别写入 `fuguang.files` 本地记录，配置同步时上传到对应 `data/` 目录。
 - 私密文本必须先在设置页加密。GitHub Pages 是公开托管，不能上传明文私密内容。
 - GitHub Token 只保存在当前浏览器，不要写入仓库。Token 需要目标仓库 `Contents: Read and write` 权限。
+- 主题在设置页手动切换，偏好保存在当前浏览器的 `fuguang.theme`，只在本机生效，不随时间变化，也不同步到 GitHub。
 
 ## 图片与离线资源
 

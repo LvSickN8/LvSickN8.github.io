@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuguang-liquid-glass-v19';
+const CACHE_NAME = 'fuguang-liquid-glass-v20';
 const APP_SHELL = [
   './',
   './index.html',

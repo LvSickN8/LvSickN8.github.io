@@ -18,7 +18,16 @@
     <link rel="stylesheet" href="css/layout.css" />
     <link rel="stylesheet" href="css/animations.css" />
   </head>
-  <body>
+  <body class="theme-day">
+    <script>
+      try {
+        if (localStorage.getItem('fuguang.theme') === 'night') {
+          document.body.classList.remove('theme-day');
+          document.body.classList.add('theme-night');
+          document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#171321');
+        }
+      } catch (error) {}
+    </script>
     <div class="ambient" aria-hidden="true">
       <span class="orb orb-a"></span>
       <span class="orb orb-b"></span>
@@ -28,18 +37,6 @@
     </div>
 
     <a class="skip-link" href="#app">跳到主要内容</a>
-
-    <header class="shell-header glass glass-l3" data-reveal>
-      <a class="brand" href="#home" aria-label="浮光首页">
-        <span class="brand-mark">浮</span>
-        <span>
-          <strong>浮光</strong>
-          <small>Personal Space</small>
-        </span>
-      </a>
-      <nav class="nav" id="nav" aria-label="主导航"></nav>
-      <button class="icon-button" id="themeButton" type="button" aria-label="切换时间氛围">☾</button>
-    </header>
 
     <dialog class="auth-dialog glass glass-l4" id="authDialog">
       <form class="auth-form" id="authForm">

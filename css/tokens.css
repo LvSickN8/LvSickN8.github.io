@@ -47,18 +47,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --font-sans: "SF Pro Display", "Inter", "Noto Sans SC", "PingFang SC", "Source Han Sans SC", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --page-max: 1180px;
-  --header-height: 76px;
   --ease-glass: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-body.theme-dawn {
-  --bg-1: #f5f0ff;
-  --bg-2: #dff0ff;
-  --bg-3: #ffffff;
-  --orb-a: rgba(216, 200, 255, 0.78);
-  --orb-b: rgba(184, 217, 255, 0.7);
-  --orb-c: rgba(255, 255, 255, 0.9);
-  --orb-d: rgba(255, 217, 236, 0.48);
 }
 
 body.theme-day {
@@ -69,16 +58,6 @@ body.theme-day {
   --orb-b: rgba(255, 255, 255, 0.85);
   --orb-c: rgba(184, 217, 255, 0.45);
   --orb-d: rgba(245, 240, 255, 0.9);
-}
-
-body.theme-dusk {
-  --bg-1: #f0dcff;
-  --bg-2: #ffd9ec;
-  --bg-3: #ffd2a6;
-  --orb-a: rgba(169, 139, 255, 0.72);
-  --orb-b: rgba(255, 217, 236, 0.78);
-  --orb-c: rgba(255, 210, 166, 0.62);
-  --orb-d: rgba(255, 255, 255, 0.54);
 }
 
 body.theme-night {

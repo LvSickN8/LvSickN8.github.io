@@ -31,6 +31,8 @@
   --placeholder: rgba(33, 26, 47, 0.55);
   --nav-active-bg: rgba(196, 174, 255, 0.38);
   --nav-active-ink: #211a2f;
+  --pill-bg: rgba(169, 139, 255, 0.12);
+  --pill-border: rgba(169, 139, 255, 0.18);
   --row-bg: rgba(255, 255, 255, 0.12);
   --row-active-bg: rgba(255, 255, 255, 0.36);
   --row-active-border: rgba(255, 255, 255, 0.5);
@@ -105,6 +107,8 @@ body.theme-night {
   --placeholder: rgba(255, 255, 255, 0.68);
   --nav-active-bg: rgba(169, 139, 255, 0.32);
   --nav-active-ink: #ffffff;
+  --pill-bg: rgba(255, 255, 255, 0.1);
+  --pill-border: rgba(255, 255, 255, 0.18);
   --row-bg: rgba(255, 255, 255, 0.07);
   --row-active-bg: rgba(255, 255, 255, 0.14);
   --row-active-border: rgba(255, 255, 255, 0.28);

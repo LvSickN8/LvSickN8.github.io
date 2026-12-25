@@ -319,6 +319,48 @@ function bindShellEvents() {
   $('#aiButton').addEventListener('click', () => $('#aiOutput').textContent = generateMemoryEcho());
   bindCaptureDialog();
   bindAuthDialog();
+  bindHeaderAutoHide();
+}
+
+function revealHeader() {
+  $('.shell-header')?.classList.remove('is-hidden');
+}
+
+function bindHeaderAutoHide() {
+  const header = $('.shell-header');
+  if (!header) return;
+  const mobile = window.matchMedia('(max-width: 768px)');
+  let lastY = window.scrollY;
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    if (!mobile.matches) {
+      revealHeader();
+      return;
+    }
+    const y = Math.max(0, window.scrollY);
+    const delta = y - lastY;
+    lastY = y;
+    if (y <= 64) {
+      revealHeader();
+      return;
+    }
+    if (delta > 8 && !header.contains(document.activeElement)) header.classList.add('is-hidden');
+    else if (delta < -8) header.classList.remove('is-hidden');
+  };
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
+  }, { passive: true });
+  const handleBreakpoint = () => {
+    lastY = window.scrollY;
+    if (!mobile.matches) revealHeader();
+  };
+  if (typeof mobile.addEventListener === 'function') mobile.addEventListener('change', handleBreakpoint);
+  else mobile.addListener?.(handleBreakpoint);
+  header.addEventListener('focusin', revealHeader);
+  if (mobile.matches && window.scrollY > 64) header.classList.add('is-hidden');
 }
 
 function bindCaptureDialog() {
@@ -391,7 +433,10 @@ function togglePanel(panelSelector, buttonSelector) {
   panel.classList.toggle('is-open', isOpen);
   panel.classList.toggle('is-collapsed', !isOpen);
   $(buttonSelector).setAttribute('aria-expanded', isOpen);
-  if (panel.id === 'musicPlayer') document.body.classList.toggle('player-open', isOpen);
+  if (panel.id === 'musicPlayer') {
+    document.body.classList.toggle('player-open', isOpen);
+    refreshPlayerToggleLabel();
+  }
 }
 
 function applyTimeTheme(forced) {
@@ -423,6 +468,7 @@ function routeFromHash() {
     state.route = routes.some((route) => route.id === id) || id === 'more' ? id : 'home';
   }
   closePhotoViewer();
+  revealHeader();
   const hasPublishedItem = Boolean(state.lastPublished && state.lastPublished.route === state.route);
   renderRoute();
   if (!hasPublishedItem) {
@@ -1083,6 +1129,7 @@ function stepPhoto(step) {
 
 function bindPlayerEvents() {
   const audio = $('#audioElement');
+  const player = $('#musicPlayer');
   $$('[data-player-action]').forEach((button) => button.addEventListener('click', (event) => {
     event.stopPropagation();
     if (button.dataset.playerAction === 'play') togglePlayback();
@@ -1100,15 +1147,38 @@ function bindPlayerEvents() {
   });
   audio?.addEventListener('timeupdate', () => {
     if (!audio.duration) return;
-    $('#playerProgress span').style.width = `${(audio.currentTime / audio.duration) * 100}%`;
+    const progress = (audio.currentTime / audio.duration) * 100;
+    $('#playerProgress span').style.width = `${progress}%`;
+    player?.style.setProperty('--player-progress', String(progress));
   });
   audio?.addEventListener('ended', () => skipTrack(1));
-  audio?.addEventListener('play', () => $('[data-player-action="play"]').textContent = '❚❚');
-  audio?.addEventListener('pause', () => $('[data-player-action="play"]').textContent = '▶');
+  audio?.addEventListener('play', () => {
+    $('[data-player-action="play"]').textContent = '❚❚';
+    player?.classList.add('is-playing');
+  });
+  audio?.addEventListener('pause', () => {
+    $('[data-player-action="play"]').textContent = '▶';
+    player?.classList.remove('is-playing');
+  });
+  document.addEventListener('click', (event) => {
+    const panel = $('#musicPlayer');
+    if (!panel?.classList.contains('is-open') || !window.matchMedia('(max-width: 768px)').matches) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('#musicPlayer') || target?.closest('dialog[open]') || target?.closest('.viewer')) return;
+    togglePanel('#musicPlayer', '#playerToggle');
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const panel = $('#musicPlayer');
+    if (!panel?.classList.contains('is-open')) return;
+    if (document.querySelector('dialog[open]') || $('.viewer.is-open')) return;
+    togglePanel('#musicPlayer', '#playerToggle');
+  });
 }
 
 function updatePlayer() {
   const tracks = state.music?.tracks || [];
+  const player = $('#musicPlayer');
   if (!tracks.length) {
     $('#trackTitle').textContent = '暂无歌曲';
     $('#panelTrackTitle').textContent = '暂无歌曲';
@@ -1123,6 +1193,9 @@ function updatePlayer() {
       audio.load();
     }
     $('#playerProgress span').style.width = '0%';
+    player?.classList.remove('is-playing');
+    player?.style.setProperty('--player-progress', '0');
+    refreshPlayerToggleLabel();
     return;
   }
   if (state.music.nowPlaying >= tracks.length) state.music.nowPlaying = 0;
@@ -1143,7 +1216,23 @@ function updatePlayer() {
     audio.src = src;
     audio.dataset.src = src;
     $('#playerProgress span').style.width = '0%';
+    player?.style.setProperty('--player-progress', '0');
   }
+  refreshPlayerToggleLabel();
+}
+
+function refreshPlayerToggleLabel() {
+  const player = $('#musicPlayer');
+  const toggle = $('#playerToggle');
+  if (!player || !toggle) return;
+  const track = state.music?.tracks?.[state.music.nowPlaying];
+  if (player.classList.contains('is-open')) {
+    toggle.setAttribute('aria-label', '收起音乐播放器');
+    toggle.setAttribute('title', '收起播放器');
+    return;
+  }
+  toggle.setAttribute('aria-label', track ? `展开音乐播放器，当前：${track.title}` : '展开音乐播放器');
+  toggle.setAttribute('title', track ? track.title : '音乐播放器');
 }
 
 function resolveTrackSrc(track) {

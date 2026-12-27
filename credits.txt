@@ -1,0 +1,18 @@
+浮光 · Fulgor 2.0
+
+站内的个人日记、相册、音频及其他记录来自站主提供的原版档案。未经权利人许可，请勿转载。
+
+图形与照片
+夜湖与晨光为重新绘制、合成的横竖版插画，水面波纹、群山、树影、小船、倒影、星轨装饰与等高线图为程序绘制。插画中的星空、月面、云层纹理及部分日记配图使用 Unsplash 的公开照片。以下列出原图及对应资产，授权：https://unsplash.com/license 。页面使用本地文件，不向第三方图床发送访问请求。
+
+星空层与 alpine.webp： https://images.unsplash.com/photo-1519681393784-d120267933ba
+云层明暗纹理： https://images.unsplash.com/photo-1475924156734-496f6cac6ec1
+月球纹理： https://images.unsplash.com/photo-1522030299830-16b8d3d049fe
+雨街 rain.webp： https://images.unsplash.com/photo-1519692933481-e162a57d6721
+晚霞 dusk.webp： https://images.unsplash.com/photo-1494548162494-384bba4ab999
+雨窗 drops.webp： https://images.unsplash.com/photo-1515694346937-94d85e41e6f0
+
+字体使用 SIL Open Font License 1.1 授权，字库已作子集化处理，授权原文见 assets/type/：
+Noto Serif CJK SC — © 2017-2023 Adobe (http://www.adobe.com/). https://github.com/notofonts/noto-cjk
+Zhi Mang Xing — © 2018 The Zhi Mang Xing Project Authors. https://github.com/googlefonts/zhimangxing
+Allura — © 2010 The Allura Project Authors. https://github.com/googlefonts/allura

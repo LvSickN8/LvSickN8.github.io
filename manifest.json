@@ -1,44 +1,20 @@
 {
-  "name": "浮光 · Personal Space",
+  "name": "浮光 · 个人手记",
   "short_name": "浮光",
-  "description": "一个属于自己的 Liquid Glass 个人数字生命空间。",
-  "id": "./",
-  "start_url": "./",
-  "scope": "./",
   "display": "standalone",
-  "background_color": "#F5F0FF",
-  "theme_color": "#C4AEFF",
-  "categories": ["lifestyle", "productivity", "photo"],
+  "scope": "./",
+  "start_url": "./",
+  "id": "./",
+  "background_color": "#0a1226",
+  "theme_color": "#0a1226",
   "lang": "zh-CN",
   "icons": [
-    {
-      "src": "assets/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "assets/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "assets/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "assets/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "shortcuts": [
-    {"name": "写日记", "url": "./#diary", "description": "记录今天的自己"},
-    {"name": "看照片", "url": "./#gallery", "description": "打开照片档案"},
-    {"name": "看最近回声", "url": "./#ai", "description": "重读最近的日记与心情"}
+    { "name": "日记", "url": "./#diary" },
+    { "name": "相册", "url": "./#gallery" },
+    { "name": "音乐", "url": "./#music" }
   ]
 }
